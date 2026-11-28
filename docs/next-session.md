@@ -7,6 +7,9 @@ Continue work on **DevPulse**, the public project hub at https://devpulse.vwesle
 - Migrations are NOT run by the builder: apply them first from the session (`npx wrangler d1 migrations apply DB --remote`; D1 API calls work through the session proxy with the saved `api.cloudflare.com` credential), then push.
 - Why not `wrangler deploy` from the cloud session: the proxy overwrites the asset-upload JWT in `Authorization`, so `/workers/assets/upload` returns 401.
 
+## State (2026-11-28)
+- **Live = this branch tip.** Workers Builds deployed it on push at 2026-11-28 03:32 UTC (version 0d017b9e): rounds 5–7 plus `@cloudflare/puppeteer` 2.0.1 (npm audit high: 0). Smoke OK: `/`, `/dev/`, `/sync.md`, and `/api/health` with every job ok, shots included, on the new code. The deploy order below is history.
+
 ## State (2026-11-19)
 - **Deployed** round 5+6 as version 2a3c87be (owner ran `wrangler deploy` on their PC; 0008 migrated remotely from the cloud session with a Cloudflare token; asset upload can't go through the session proxy). Round 7 (Project Hub revamp, README titles/how-it-works, parser v2 re-read, 3 s shot settle) is pushed, deploy = `npm run build` + `npx wrangler deploy` on the owner's PC (no migration). After deploy: delete the two pre-settle shots (`DELETE FROM shots` via `wrangler d1 execute DB --remote`) so they are retaken.
 - **Rounds 5 and 6 are pushed on `claude/relaxed-goodall-cepw4q` but NOT DEPLOYED.** Live is still round 4 (version f34716a3; rollbacks cbeac656, 29f505ca); master's Vin's Atelier logo/kit commits are merged into this branch and also not deployed yet. Deploy is an owner step (below).

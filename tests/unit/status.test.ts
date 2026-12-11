@@ -33,7 +33,7 @@ describe("recordChecks (real SQL)", () => {
     expect(raw.prepare("SELECT up, total FROM daily_uptime").all()).toEqual([{ up: 3, total: 4 }]);
     const s = raw.prepare("SELECT up, uptime30d, latency_json FROM uptime_summary").get();
     expect({ ...s }).toEqual({ up: 1, uptime30d: 75, latency_json: "[40,40,40,40]" });
-    expect(raw.prepare("SELECT COUNT(*) AS n FROM checks").get().n).toBe(4);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM checks").get()?.n).toBe(4);
   });
   it("opens an incident on first failure, keeps one while down, closes on recovery", async () => {
     const { db, raw } = sqliteDb();
@@ -42,14 +42,14 @@ describe("recordChecks (real SQL)", () => {
     expect(raw.prepare("SELECT * FROM incidents").all()).toEqual([]);
     await recordChecks(env, [chk("o/a", 0, 503)]);
     await recordChecks(env, [chk("o/a", 0, 500)]);
-    let inc = raw.prepare("SELECT project, status, end_ts FROM incidents").all().map((r: object) => ({ ...r }));
+    let inc: Record<string, unknown>[] = raw.prepare("SELECT project, status, end_ts FROM incidents").all().map((r: object) => ({ ...r }));
     expect(inc).toEqual([{ project: "o/a", status: 503, end_ts: null }]);
     await recordChecks(env, [chk("o/a", 1)]);
     inc = raw.prepare("SELECT end_ts FROM incidents").all();
     expect(inc).toHaveLength(1);
     expect(inc[0].end_ts).toBeGreaterThan(0);
     await recordChecks(env, [chk("o/a", 0, null)]); // a new outage = a new incident
-    expect(raw.prepare("SELECT COUNT(*) AS n FROM incidents").get().n).toBe(2);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM incidents").get()?.n).toBe(2);
   });
   it("prune drops rollups older than 90 days", async () => {
     const { db, raw } = sqliteDb();
@@ -58,7 +58,7 @@ describe("recordChecks (real SQL)", () => {
     raw.exec("INSERT INTO incidents (project,start_ts,end_ts) VALUES ('o/a',1,2), ('o/a',3,NULL)");
     await pruneChecks({ DB: db } as Env);
     expect(raw.prepare("SELECT date FROM daily_uptime").all().map((r: any) => r.date)).toEqual(["2999-01-01"]);
-    expect(raw.prepare("SELECT COUNT(*) AS n FROM incidents").get().n).toBe(1);
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM incidents").get()?.n).toBe(1);
   });
   it("prune closes open incidents of unmonitored or stale projects", async () => {
     const { db, raw } = sqliteDb();

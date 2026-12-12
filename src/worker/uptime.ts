@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import { LATENCY_POINTS, MAX_SITES, MAX_STATUS_ORIGINS, UPTIME_DAYS } from "./config";
+import { LATENCY_POINTS, MAX_SITES, MAX_STATUS_ORIGINS, UPTIME_DAYS, UPTIME_RECHECK_DELAY_MS, UPTIME_RECHECK_HOURLY, UPTIME_RECHECK_MAX } from "./config";
 import { parseDeps } from "./lib/github-parse";
 import { pool, readBounded, TIMEOUT_MS, UA } from "./lib/http";
 import { isUp, parseStatuspage, type PageStatus } from "./lib/statuspage";
@@ -9,6 +9,9 @@ const MAX_JSON = 256 * 1024;
 const now = () => Math.floor(Date.now() / 1000);
 
 export interface Check { project: string; ts: number; ok: number; status: number | null; ms: number }
+/** Re-check a new failure (no open incident) before recording it; `max` bounds the extra fetches. */
+export interface Recheck { max: number; run: (c: Check) => Promise<Check> }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function checkProject(repo: string, url: string): Promise<Check> {
   const t0 = Date.now();
@@ -25,8 +28,10 @@ export async function checkProject(repo: string, url: string): Promise<Check> {
 /**
  * Persist one run with a constant number of D1 statements (json_each, not one statement per site):
  * raw checks, today's daily rollup, incident open/close, and the uptime_summary row /api/projects reads.
+ * With `recheck`, up to `max` sites that fail with no open incident are checked again and the second result is the one recorded,
+ * so a single dropped request doesn't open an incident or dent the 30-day figure. Sites already down are not re-checked.
  */
-export async function recordChecks(env: Env, checks: Check[]): Promise<void> {
+export async function recordChecks(env: Env, checks: Check[], recheck?: Recheck): Promise<void> {
   if (!checks.length) return;
   const db = env.DB, t = now(), date = new Date(t * 1000).toISOString().slice(0, 10);
   const since = new Date((t - UPTIME_DAYS * 86400) * 1000).toISOString().slice(0, 10);
@@ -36,6 +41,11 @@ export async function recordChecks(env: Env, checks: Check[]): Promise<void> {
   ])) as { results: { project: string; latency_json?: string }[] }[];
   const lat = new Map(prevLat.results.map((r) => [r.project, r.latency_json ?? "[]"]));
   const isOpen = new Set(open.results.map((r) => r.project));
+  const fresh = recheck ? checks.filter((c) => !c.ok && !isOpen.has(c.project)).slice(0, Math.max(0, recheck.max)) : [];
+  if (fresh.length) {
+    const again = new Map((await Promise.all(fresh.map((c) => recheck!.run(c)))).map((c) => [c.project, c]));
+    checks = checks.map((c) => again.get(c.project) ?? c);
+  }
   const latest = (c: Check) => {
     let a: number[] = [];
     try { const p = JSON.parse(lat.get(c.project) ?? "[]"); if (Array.isArray(p)) a = p.filter((x) => typeof x === "number"); } catch {}
@@ -77,8 +87,13 @@ const originOf = (u: string) => { try { return new URL(u).origin; } catch { retu
 export async function runUptime(env: Env, withStatuspages = false): Promise<void> {
   const { results } = await env.DB.prepare("SELECT repo, url, deps FROM projects ORDER BY pushed_at DESC").all<{ repo: string; url: string | null; deps: string | null }>();
   // ponytail: only the MAX_SITES most recently pushed sites are monitored (subrequest cap); raise with a paid plan.
-  const checks = await pool(results.filter((p) => p.url).slice(0, MAX_SITES), CONCURRENCY, (p) => checkProject(p.repo, p.url!));
-  await recordChecks(env, checks);
+  const sites = results.filter((p) => p.url).slice(0, MAX_SITES);
+  const urlOf = new Map(sites.map((p) => [p.repo, p.url!]));
+  const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!));
+  await recordChecks(env, checks, {
+    max: withStatuspages ? UPTIME_RECHECK_HOURLY : UPTIME_RECHECK_MAX,
+    run: async (c) => (await sleep(UPTIME_RECHECK_DELAY_MS), checkProject(c.project, urlOf.get(c.project)!)),
+  });
   if (!withStatuspages) return;
   const byOrigin = new Map<string, string[]>();
   for (const u of new Set(results.flatMap((p) => parseDeps(p.deps ?? "[]")))) {

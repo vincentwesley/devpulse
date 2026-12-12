@@ -1,5 +1,12 @@
 > Update at the end of any session that changed state. Keep it lean.
 
+## Status
+- Status: In review
+- Updated: 2026-12-12
+- This session: uptime now re-checks a site that newly fails (once, 3 s later) before recording it as down, so one dropped request no longer opens an incident or dents the 30-day figure (branch claude/uptime-recheck). Budget test proves the worst case: 15-min slots 42 fetches, hourly 48 (cap 50).
+- Next step: Vin reviews and merges the uptime re-check PR and security PR #8, then deploys (no migration needed for the re-check).
+- Waiting on Vin: merge PR #8 and the re-check PR, `npx wrangler deploy`; email alerts (Email Routing + ALERT_TO); token renewal; optional PORTFOLIO_RSS_URL (the portfolio has /blog/feed.xml); the Cloudflare Workers Builds check fails on every PR branch (dashboard setting).
+
 Continue work on **DevPulse**, the public project hub, now at https://devpulse.vwesley.workers.dev (owner renamed the account workers.dev subdomain from vincentwesleybiz to vwesley on 2026-10-24; the old host is gone; the vin-context MCP connector or other Workers may still point at the old host; Atom entry ids intentionally keep the `tag:devpulse.vincentwesleybiz.workers.dev` prefix). Round 3 (Ledger + bento redesign, freshness backend) and round 4 (perf, tap targets, Trusted Types, LOC retry, print styles, cleanup) are DEPLOYED, current version f34716a3 (rollbacks: cbeac656, 29f505ca). Repo is PUBLIC. Migrations 0001-0007 applied remotely (0007 dropped the unused `ci` table). Live smoke 2026-10-26: axe 0 violations (both themes, 390 + 1280), no overflow/console/CSP errors, 429 limiter, offline, deep links, palette all pass; Lighthouse mobile perf 98 / a11y 100 / BP 100 / SEO 100, CLS 0, LCP 2.3 s; initial JS 31 KB gz (lazy palette/detail/motion chunks). 162 unit + 114 e2e green. CSP: `style-src 'self'` (no unsafe-inline), inline theme script allowed by a build-time sha256 in `script-src`, Trusted Types enforced (one `devpulse` policy for `/sw.js`). Only do what the owner asks.
 
 ## Before anything
@@ -49,3 +56,4 @@ Report outcomes tersely.
 - 2026-11-17: logo spec waits for the --logo-x transition before measuring (15s polls).
 
 - 2026-11-18: kit sync (tokens.css, credits.css re-copied per UPGRADING.md); soft fills (heatmap, uptime/lang bars) moved to --border-soft in project CSS; tokens-app.css still overrides --s1..6 (px) and --font-mono.
+- 2026-12-12: uptime re-check before down (claude/uptime-recheck, PR). New-failure sites (no open incident) get one more fetch after 3 s, up to 3 per 15-min slot and 1 per hourly slot; sites already down aren't re-checked. Unit 169 pass; e2e not run (no browser in the cloud session; this change has no UI).

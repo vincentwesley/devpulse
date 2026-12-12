@@ -34,6 +34,7 @@ function fakeDb(tables: Record<string, unknown[]>) {
   return { env: { DB } as unknown as Env, writes };
 }
 
+vi.mock("../../src/worker/config", async (orig) => ({ ...(await orig<typeof import("../../src/worker/config")>()), UPTIME_RECHECK_DELAY_MS: 0 }));
 afterEach(() => vi.unstubAllGlobals());
 const resp = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 

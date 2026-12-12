@@ -3,10 +3,12 @@ import { runScheduled } from "../../src/worker/cron";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
 
+vi.mock("../../src/worker/config", async (orig) => ({ ...(await orig<typeof import("../../src/worker/config")>()), UPTIME_RECHECK_DELAY_MS: 0 }));
 afterEach(() => vi.unstubAllGlobals());
 
 // Free plan: 50 subrequests (fetch) and 50 D1 queries per invocation. Walk every 15-min slot of a week, worst case:
-// 50+ public repos all with sites + deps on 12 distinct status origins, 20 private repos, heatmap table empty (daily job every hour).
+// 50+ public repos all with sites + deps on 12 distinct status origins, 20 private repos, heatmap table empty (daily job every hour),
+// and every site failing with no open incident, so each slot spends its full uptime re-check allowance.
 describe("per-slot subrequest budget", () => {
   const FREE_CAP = 50;
   const pubs = Array.from({ length: 60 }, (_, i) => ({
@@ -32,6 +34,7 @@ describe("per-slot subrequest budget", () => {
       if (u.includes("stats/code_frequency")) return json([[1700000000, 5, -2]]);
       if (u.includes("pagespeedonline")) return json({ lighthouseResult: { categories: { performance: { score: 1 }, accessibility: { score: 1 }, "best-practices": { score: 1 }, seo: { score: 1 } } } });
       if (u.endsWith("/api/v2/status.json")) return json({ page: { name: "S" }, status: { indicator: "none", description: "ok" } });
+      if (/^https:\/\/r\d+\.test/.test(u)) return new Response("down", { status: 503 });
       return new Response("<rss><channel><item><title>t</title><link>https://p.test/1</link><pubDate>Mon, 05 Oct 2026 00:00:00 GMT</pubDate></item></channel></rss>");
     });
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -48,6 +51,7 @@ describe("per-slot subrequest budget", () => {
       const env = { DB: db, GITHUB_TOKEN: "t", GITHUB_OWNER: "o", PORTFOLIO_RSS_URL: "https://p.test/rss" } as unknown as Env;
       await runScheduled({ scheduledTime: t } as ScheduledController, env);
       const label = new Date(t).toISOString();
+      const sites = fetched.filter((u) => /^https:\/\/r\d+\.test/.test(u)).length;
       expect(fetched.length, `fetches @ ${label}`).toBeLessThanOrEqual(FREE_CAP);
       expect(ops.n, `D1 queries @ ${label}`).toBeLessThanOrEqual(FREE_CAP);
       worstFetch = Math.max(worstFetch, fetched.length);
@@ -57,7 +61,8 @@ describe("per-slot subrequest budget", () => {
       if (d.getUTCDay() === 1 && d.getUTCHours() === 1 && d.getUTCMinutes() === 0) { seen.psi = true; expect(fetched.some((u) => u.includes("pagespeedonline"))).toBe(true); expect(fetched.length).toBe(30); }
       if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) { seen.hourly = true; expect(fetched.filter((u) => u.includes("code_frequency")).length).toBe(4); /* retryLoc worst case (fakeDb answers its pending query with all 60 repos) */ expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(3 + 1); } // 3 repo pages + heatmap
       // Worst case, fingerprint changed every slot (empty meta): 1 change check + 3 repo pages + heatmap, on top of <= 30 uptime fetches.
-      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 15) { seen.check = true; expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(1 + 3 + 1); }
+      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) expect(sites, "hourly: 30 checks + 1 re-check").toBe(31);
+      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 15) { expect(sites, "15-min: 30 checks + 3 re-checks").toBe(33); seen.check = true; expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(1 + 3 + 1); }
     }
     expect(seen).toEqual({ loc: true, psi: true, hourly: true, check: true });
     expect(worstFetch).toBeLessThanOrEqual(FREE_CAP);

@@ -9,8 +9,9 @@ afterEach(() => vi.unstubAllGlobals());
 // 50+ public repos all with sites + deps on 12 distinct status origins, 20 private repos, heatmap table empty (daily job every hour).
 describe("per-slot subrequest budget", () => {
   const FREE_CAP = 50;
-  const pubs = Array.from({ length: 60 }, (_, i) => ({
-    nameWithOwner: `o/r${i}`, name: `r${i}`, isPrivate: false, isArchived: false, homepageUrl: `https://r${i}.test`, pushedAt: `2026-10-01T00:${String(i).padStart(2, "0")}:00Z`,
+  // 130 public + 20 private = 150 repos (3 full pages): more than MAX_REPOS (100) public repos are fetched and written.
+  const pubs = Array.from({ length: 130 }, (_, i) => ({
+    nameWithOwner: `o/r${i}`, name: `r${i}`, isPrivate: false, isArchived: false, homepageUrl: `https://r${i}.test`, pushedAt: `2026-10-01T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
     repositoryTopics: { nodes: [] }, defaultBranchRef: { target: { history: { totalCount: 5, nodes: [] } } },
   }));
   const privs = Array.from({ length: 20 }, (_, i) => ({ nameWithOwner: `o/p${i}`, name: `p${i}`, isPrivate: true, isArchived: false, repositoryTopics: { nodes: [] } }));

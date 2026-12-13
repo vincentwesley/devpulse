@@ -147,10 +147,11 @@ function mapPublic(r: Repo, n: GqlRepo): PubRepo {
 }
 
 /** Split into public project rows (capped) and private aggregates; private details die here. */
-export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; priv: PrivAgg } {
+export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
   const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
   const repos = nodes.map(toRepo);
-  const pub = selectProjects(repos, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
+  const all = selectProjects(repos);
+  const pub = all.slice(0, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
   const bytes = new Map<string, Lang>();
   let count = 0, commits = 0;
   for (const r of repos) {
@@ -160,7 +161,7 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; pr
     commits += n.defaultBranchRef?.target?.history?.totalCount ?? 0;
     for (const l of langsOf(n)) bytes.set(l.lang, { lang: l.lang, bytes: (bytes.get(l.lang)?.bytes ?? 0) + l.bytes, color: bytes.get(l.lang)?.color ?? l.color });
   }
-  return { pub, priv: { repos: count, commits, langs: [...bytes.values()] } };
+  return { pub, priv: { repos: count, commits, langs: [...bytes.values()] }, eligible: all.length };
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

@@ -1,5 +1,5 @@
 // Server limits and windows.
-export const MAX_REPOS = 50; // public repos kept per sync; subrequest budget is proven in tests/unit/budget.test.ts
+export const MAX_REPOS = 100; // public repos kept per sync (one D1 batch, so no extra queries); subrequest budget is proven in tests/unit/budget.test.ts
 export const REPO_PAGE = 50; // GraphQL page size
 export const MAX_REPO_PAGES = 3; // so a sync is <= 3 GraphQL calls
 export const MAX_SITES = 30; // uptime / PSI targets per slot

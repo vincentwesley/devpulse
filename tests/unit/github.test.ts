@@ -6,6 +6,7 @@ import { syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
+import { MAX_REPOS } from "../../src/worker/config";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -140,14 +141,18 @@ describe("syncGithub", () => {
     expect(calls.some((c) => c.query.includes("contributionCalendar"))).toBe(true);
   });
 
-  it("pages (<= 3) and caps public repos at MAX_REPOS", async () => {
+  it("pages (<= 3), caps public repos at MAX_REPOS and records the cap", async () => {
     const many = (p: number) => Array.from({ length: 50 }, (_, i) => ({ ...nodes[0], nameWithOwner: `o/r${p}-${i}`, name: `r${p}-${i}`, pushedAt: `2026-10-${String(10 + p).padStart(2, "0")}T00:00:${String(i).padStart(2, "0")}Z` }));
     const calls = stubGql([many(0), many(1), many(2), many(3)]);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
     expect(calls.length).toBe(3);
-    expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(50);
+    expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(MAX_REPOS);
+    // 150 eligible public repos fetched, 100 kept, list cut after 3 pages: counts only, no names
+    const cap = log.find((q) => q.sql.includes("'repo_cap'"))!;
+    expect(JSON.parse(cap.args[0] as string)).toEqual({ shown: MAX_REPOS, eligible: 150, truncated: true });
+    expect(cap.args[0]).not.toContain("o/r");
     // hasNextPage still true after 3 pages: private aggregates are kept, not overwritten
     expect(log.some((q) => q.sql.includes("totals_private") || q.sql.includes("private_agg"))).toBe(false);
   });
@@ -172,5 +177,14 @@ describe("routes", () => {
   });
   it("null for other paths", async () => {
     expect(await get("/api/nope", fakeDb().db)).toBeNull();
+  });
+});
+
+describe("mapRepos eligible count", () => {
+  it("counts every eligible public repo, not only the kept ones", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...nodes[0], nameWithOwner: `o/m${i}`, name: `m${i}` }));
+    const r = mapRepos(many as GqlRepo[], 2);
+    expect(r.pub.length).toBe(2);
+    expect(r.eligible).toBe(5);
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import page from "../fixtures/github/repos-graphql.json";
 import calendar from "../fixtures/github/calendar.json";
-import { isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
+import { isEligible, isHidden, isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
 import { syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
@@ -24,6 +24,20 @@ describe("parsers", () => {
     expect(siteUrl(out[0])).toBeNull();
     expect(siteUrl(out[1])).toBe("https://c.dev");
     expect(isHttps("ftp://x")).toBe(false);
+  });
+  it("hides scrapped projects by name, public and private, any case", () => {
+    expect(isHidden("vincentwesley/DueReminder")).toBe(true);
+    expect(isHidden("paddyfield")).toBe(true);
+    expect(isHidden("o/Synthwave-Drive")).toBe(true);
+    expect(isHidden("o/devpulse")).toBe(false);
+    expect(isHidden("o/duereminder-v2")).toBe(false);
+    expect(isHidden(undefined)).toBe(false);
+    expect(isEligible({ name: "paddyfield", archived: false })).toBe(false);
+    expect(isEligible({ name: "o/questarchive", archived: false })).toBe(true);
+    const r = (name: string, pushed_at: string) => ({ name, full_name: `o/${name}`, homepage: null, pushed_at });
+    expect(selectProjects([r("DueReminder", "2026-12-11T00:00:00Z"), r("devpulse", "2026-12-01T00:00:00Z")]).map((x) => x.full_name)).toEqual(["o/devpulse"]);
+    const hidden = nodes.map((n) => ({ ...n, nameWithOwner: n.nameWithOwner.replace(/\/metalens$/, "/DueReminder"), name: n.name === "metalens" ? "DueReminder" : n.name }));
+    expect(mapRepos(hidden).pub.map((p) => p.full_name)).toEqual(["o/bare"]);
   });
   it("validates .devpulse.json", () => {
     expect(parseDeps('{"deps":["https://www.githubstatus.com"]}')).toEqual(["https://www.githubstatus.com"]);

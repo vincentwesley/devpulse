@@ -32,6 +32,11 @@ describe("parsers", () => {
     expect(isHidden("o/devpulse")).toBe(false);
     expect(isHidden("o/duereminder-v2")).toBe(false);
     expect(isHidden(undefined)).toBe(false);
+    expect(isHidden("vincentwesley/vincentwesley")).toBe(true); // profile README repo, not a project
+    expect(isHidden("VincentWesley/vincentwesley")).toBe(true);
+    expect(isHidden("vincentwesley")).toBe(false); // a bare name can't be the profile repo
+    expect(isHidden("o/vincentwesley")).toBe(false);
+    expect(isEligible({ name: "vincentwesley", full_name: "vincentwesley/vincentwesley", archived: false })).toBe(false);
     expect(isEligible({ name: "paddyfield", archived: false })).toBe(false);
     expect(isEligible({ name: "o/questarchive", archived: false })).toBe(true);
     const r = (name: string, pushed_at: string) => ({ name, full_name: `o/${name}`, homepage: null, pushed_at });

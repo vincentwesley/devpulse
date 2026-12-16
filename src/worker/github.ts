@@ -72,7 +72,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     if (!more) break;
     after = conn.pageInfo.endCursor;
   }
-  const { pub: repos, priv } = mapRepos(nodes, MAX_REPOS);
+  const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS);
   if (repos.length === MAX_REPOS) console.warn(`syncing the ${MAX_REPOS} most recently pushed public repos`);
   if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
@@ -108,6 +108,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ...["commits_recent", "languages", "code_freq"].map((t) => db.prepare(`DELETE FROM ${t} WHERE repo NOT IN (SELECT repo FROM projects)`)),
     db.prepare("DELETE FROM commits_recent WHERE sha NOT IN (SELECT sha FROM commits_recent ORDER BY ts DESC LIMIT ?) AND sha NOT IN (SELECT sha FROM (SELECT sha, ROW_NUMBER() OVER (PARTITION BY repo ORDER BY ts DESC) AS rn FROM commits_recent) WHERE rn <= ?)").bind(COMMITS_KEPT, COMMITS_PER_REPO),
     db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(await fingerprint(nodes)),
+    // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
+    db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Truncated list = incomplete private totals: keep the previous ones.
     ...(more ? [] : [
       db.prepare("DELETE FROM totals_private"),

@@ -1,4 +1,5 @@
 // Pure GitHub response parsers (no I/O).
+import { HIDDEN_REPOS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string }
 
 const IGNORE = "devpulse-ignore";
@@ -11,8 +12,17 @@ export const isHttps = (u: string | null | undefined): boolean => {
 /** Valid https homepage or null (= no site to monitor). */
 export const siteUrl = (r: Repo): string | null => (isHttps(r.homepage?.trim()) ? r.homepage!.trim() : null);
 
-/** Non-fork, non-archived, not `devpulse-ignore` (public or private). */
-export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics">): boolean => !r.fork && !r.archived && !r.topics?.includes(IGNORE);
+/** True for a scrapped project on the HIDDEN_REPOS list ("owner/name" or "name", any case), or for the
+ *  owner's GitHub profile README repo ("owner/owner"), which is a profile page, not a project. */
+export const isHidden = (name: string | undefined, hidden: readonly string[] = HIDDEN_REPOS): boolean => {
+  const parts = (name ?? "").toLowerCase().split("/");
+  const n = parts.pop()!;
+  return n !== "" && (hidden.includes(n) || (parts.length === 1 && parts[0] === n));
+};
+
+/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped or the profile README repo; public or private). */
+export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics"> & { name?: string; full_name?: string }): boolean =>
+  !r.fork && !r.archived && !r.topics?.includes(IGNORE) && !isHidden(r.full_name ?? r.name);
 
 /** Public, eligible; newest push first, capped at `max`. */
 export const selectProjects = (repos: Repo[], max = Infinity): Repo[] =>
@@ -147,10 +157,11 @@ function mapPublic(r: Repo, n: GqlRepo): PubRepo {
 }
 
 /** Split into public project rows (capped) and private aggregates; private details die here. */
-export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; priv: PrivAgg } {
+export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
   const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
   const repos = nodes.map(toRepo);
-  const pub = selectProjects(repos, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
+  const all = selectProjects(repos);
+  const pub = all.slice(0, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
   const bytes = new Map<string, Lang>();
   let count = 0, commits = 0;
   for (const r of repos) {
@@ -160,7 +171,7 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; pr
     commits += n.defaultBranchRef?.target?.history?.totalCount ?? 0;
     for (const l of langsOf(n)) bytes.set(l.lang, { lang: l.lang, bytes: (bytes.get(l.lang)?.bytes ?? 0) + l.bytes, color: bytes.get(l.lang)?.color ?? l.color });
   }
-  return { pub, priv: { repos: count, commits, langs: [...bytes.values()] } };
+  return { pub, priv: { repos: count, commits, langs: [...bytes.values()] }, eligible: all.length };
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

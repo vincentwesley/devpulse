@@ -1,6 +1,4 @@
-// @ts-expect-error no @types/node in this repo; build-time only
 import { createHash } from "node:crypto";
-// @ts-expect-error no @types/node in this repo; build-time only
 import { readFileSync, writeFileSync } from "node:fs";
 import { defineConfig } from "vitest/config";
 

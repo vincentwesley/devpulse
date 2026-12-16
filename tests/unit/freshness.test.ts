@@ -3,7 +3,7 @@ import { handleApi } from "../../src/worker/api";
 import { checkAlerts } from "../../src/worker/alerts";
 import { runScheduled } from "../../src/worker/cron";
 import { githubTick, syncGithub } from "../../src/worker/github";
-import { computeHealth, parseExpiry } from "../../src/worker/lib/jobs";
+import { computeHealth, parseExpiry, repoCap } from "../../src/worker/lib/jobs";
 import { pruneChecks } from "../../src/worker/prune";
 import type { Env } from "../../src/worker/env";
 import { sqliteDb } from "./_sqlite";
@@ -232,6 +232,21 @@ describe("health", () => {
     expect(new Date(b.since).getTime() / 1000).toBe(t - 4 * 3600);
     const s = (await (await handleApi(new Request("http://x/api/stats"), env)).json()) as any;
     expect(s.health).toMatchObject({ stale: true, tokenDaysLeft: 10 });
+  });
+  it("/api/health shows public repos shown vs eligible (counts only)", async () => {
+    const { env, raw } = mk();
+    let b = (await (await handleApi(new Request("http://x/api/health"), env)).json()) as any;
+    expect(b.repos).toBeNull(); // before the first sync
+    raw.exec(`INSERT INTO meta VALUES ('repo_cap','{"shown":100,"eligible":112,"truncated":false}')`);
+    b = (await (await handleApi(new Request("http://x/api/health"), env)).json()) as any;
+    expect(b.repos).toEqual({ shown: 100, eligible: 112, capped: true });
+  });
+  it("repoCap: capped when repos were left off or the list was cut; null on bad data", () => {
+    expect(repoCap('{"shown":43,"eligible":43,"truncated":false}')).toEqual({ shown: 43, eligible: 43, capped: false });
+    expect(repoCap('{"shown":43,"eligible":43,"truncated":true}')?.capped).toBe(true);
+    expect(repoCap("not json")).toBeNull();
+    expect(repoCap('{"shown":"x"}')).toBeNull();
+    expect(repoCap(undefined)).toBeNull();
   });
   it("not stale with no jobs yet, and a failing streak counts after the limit", () => {
     expect(computeHealth([], undefined)).toMatchObject({ stale: false, since: null, tokenDaysLeft: null, jobs: {} });

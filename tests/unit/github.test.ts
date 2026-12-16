@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import page from "../fixtures/github/repos-graphql.json";
 import calendar from "../fixtures/github/calendar.json";
-import { isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
+import { isEligible, isHidden, isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
 import { syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
+import { MAX_REPOS } from "../../src/worker/config";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,6 +25,25 @@ describe("parsers", () => {
     expect(siteUrl(out[0])).toBeNull();
     expect(siteUrl(out[1])).toBe("https://c.dev");
     expect(isHttps("ftp://x")).toBe(false);
+  });
+  it("hides scrapped projects by name, public and private, any case", () => {
+    expect(isHidden("vincentwesley/DueReminder")).toBe(true);
+    expect(isHidden("paddyfield")).toBe(true);
+    expect(isHidden("o/Synthwave-Drive")).toBe(true);
+    expect(isHidden("o/devpulse")).toBe(false);
+    expect(isHidden("o/duereminder-v2")).toBe(false);
+    expect(isHidden(undefined)).toBe(false);
+    expect(isHidden("vincentwesley/vincentwesley")).toBe(true); // profile README repo, not a project
+    expect(isHidden("VincentWesley/vincentwesley")).toBe(true);
+    expect(isHidden("vincentwesley")).toBe(false); // a bare name can't be the profile repo
+    expect(isHidden("o/vincentwesley")).toBe(false);
+    expect(isEligible({ name: "vincentwesley", full_name: "vincentwesley/vincentwesley", archived: false })).toBe(false);
+    expect(isEligible({ name: "paddyfield", archived: false })).toBe(false);
+    expect(isEligible({ name: "o/questarchive", archived: false })).toBe(true);
+    const r = (name: string, pushed_at: string) => ({ name, full_name: `o/${name}`, homepage: null, pushed_at });
+    expect(selectProjects([r("DueReminder", "2026-12-11T00:00:00Z"), r("devpulse", "2026-12-01T00:00:00Z")]).map((x) => x.full_name)).toEqual(["o/devpulse"]);
+    const hidden = nodes.map((n) => ({ ...n, nameWithOwner: n.nameWithOwner.replace(/\/metalens$/, "/DueReminder"), name: n.name === "metalens" ? "DueReminder" : n.name }));
+    expect(mapRepos(hidden).pub.map((p) => p.full_name)).toEqual(["o/bare"]);
   });
   it("validates .devpulse.json", () => {
     expect(parseDeps('{"deps":["https://www.githubstatus.com"]}')).toEqual(["https://www.githubstatus.com"]);
@@ -140,14 +160,18 @@ describe("syncGithub", () => {
     expect(calls.some((c) => c.query.includes("contributionCalendar"))).toBe(true);
   });
 
-  it("pages (<= 3) and caps public repos at MAX_REPOS", async () => {
+  it("pages (<= 3), caps public repos at MAX_REPOS and records the cap", async () => {
     const many = (p: number) => Array.from({ length: 50 }, (_, i) => ({ ...nodes[0], nameWithOwner: `o/r${p}-${i}`, name: `r${p}-${i}`, pushedAt: `2026-10-${String(10 + p).padStart(2, "0")}T00:00:${String(i).padStart(2, "0")}Z` }));
     const calls = stubGql([many(0), many(1), many(2), many(3)]);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
     expect(calls.length).toBe(3);
-    expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(50);
+    expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(MAX_REPOS);
+    // 150 eligible public repos fetched, 100 kept, list cut after 3 pages: counts only, no names
+    const cap = log.find((q) => q.sql.includes("'repo_cap'"))!;
+    expect(JSON.parse(cap.args[0] as string)).toEqual({ shown: MAX_REPOS, eligible: 150, truncated: true });
+    expect(cap.args[0]).not.toContain("o/r");
     // hasNextPage still true after 3 pages: private aggregates are kept, not overwritten
     expect(log.some((q) => q.sql.includes("totals_private") || q.sql.includes("private_agg"))).toBe(false);
   });
@@ -172,5 +196,14 @@ describe("routes", () => {
   });
   it("null for other paths", async () => {
     expect(await get("/api/nope", fakeDb().db)).toBeNull();
+  });
+});
+
+describe("mapRepos eligible count", () => {
+  it("counts every eligible public repo, not only the kept ones", () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...nodes[0], nameWithOwner: `o/m${i}`, name: `m${i}` }));
+    const r = mapRepos(many as GqlRepo[], 2);
+    expect(r.pub.length).toBe(2);
+    expect(r.eligible).toBe(5);
   });
 });

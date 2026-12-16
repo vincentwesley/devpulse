@@ -61,3 +61,14 @@ export function computeHealth(rows: JobRow[], exp: string | null | undefined, t 
     jobs: Object.fromEntries(rows.map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null }])),
   };
 }
+
+/** meta('repo_cap') -> what /api/health shows about the public-repo cap. Counts only, never names. null before the first sync or on bad JSON. */
+export function repoCap(raw: string | null | undefined): { shown: number; eligible: number; capped: boolean } | null {
+  try {
+    const j = JSON.parse(raw ?? "null") as { shown?: unknown; eligible?: unknown; truncated?: unknown } | null;
+    if (!j || typeof j.shown !== "number" || typeof j.eligible !== "number") return null;
+    return { shown: j.shown, eligible: j.eligible, capped: j.eligible > j.shown || j.truncated === true };
+  } catch {
+    return null;
+  }
+}

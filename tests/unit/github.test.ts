@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/worker/config", async (orig) => ({ ...(await orig<typeof import("../../src/worker/config")>()), GQL_RETRY_DELAY_MS: 0 }));
 import page from "../fixtures/github/repos-graphql.json";
 import calendar from "../fixtures/github/calendar.json";
 import { isEligible, isHidden, isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
@@ -6,7 +8,8 @@ import { syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
-import { MAX_REPOS } from "../../src/worker/config";
+import { MAX_REPOS, REPO_PAGE } from "../../src/worker/config";
+import { blobsData, listNode } from "./_gql";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,9 +89,9 @@ const stubGql = (pages: unknown[][] = [nodes]) => {
     const body = JSON.parse(init.body as string);
     calls.push(body);
     if (body.query.includes("contributionCalendar")) return ok(calendar);
-    if (body.query.includes("repository(owner:")) return ok({ data: {} }); // progress notes: none
+    if (body.query.includes("repository(owner:")) return ok(blobsData(pages.flat() as GqlRepo[], body.query, body.variables)); // repo files
     const i = body.variables.after ? Number(body.variables.after) : 0;
-    return ok({ data: { viewer: { repositories: { pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) }, nodes: pages[i] } } } });
+    return ok({ data: { viewer: { repositories: { pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) }, nodes: (pages[i] as GqlRepo[]).map(listNode) } } } });
   });
   return calls;
 };
@@ -102,11 +105,11 @@ describe("syncGithub", () => {
     expect(calls).toEqual([]);
   });
 
-  it("one repo-list call + notes call + heatmap call writes projects, languages, commits, private aggregates", async () => {
+  it("one repo-list call + files call + heatmap call writes projects, languages, commits, private aggregates", async () => {
     const calls = stubGql();
     const { db, log } = fakeDb();
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(3); // repos + progress notes + heatmap (table empty)
+    expect(calls.length).toBe(3); // repos + repo files + heatmap (table empty)
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).map((q) => q.args[0])).toEqual(["o/metalens", "o/bare"]);
     const ins = log.find((q) => q.sql.startsWith("INSERT INTO projects"))!;
     expect(ins.args[4]).toBe('["https://www.githubstatus.com"]'); // deps
@@ -152,6 +155,38 @@ describe("syncGithub", () => {
     expect(log).toEqual([]);
   });
 
+  it("retries the repo list once after GitHub's own timeout (502/503/504), then gives up", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const real = stubGql();
+    const ok502 = globalThis.fetch;
+    let fails = 1;
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => (JSON.parse(init.body as string).query.includes("viewer") && fails-- > 0 ? new Response("", { status: 502 }) : ok502(u, init)));
+    const { db, log } = fakeDb();
+    await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
+    expect(warn).toHaveBeenCalledWith("repo list graphql 502, retrying once");
+    expect(log.some((q) => q.sql.startsWith("INSERT INTO projects"))).toBe(true);
+    expect(real.length).toBe(3); // the retried page, files, heatmap
+
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => { calls++; return new Response("", { status: 504 }); });
+    await expect(syncGithub(env(fakeDb().db))).rejects.toThrow("graphql 504");
+    expect(calls).toBe(2); // one retry per sync, no more
+
+    calls = 0;
+    vi.stubGlobal("fetch", async () => { calls++; return new Response("", { status: 401 }); });
+    await expect(syncGithub(env(fakeDb().db))).rejects.toThrow("graphql 401");
+    expect(calls).toBe(1); // a bad token is not retried
+  });
+
+  it("the repo list asks for file sizes only, in pages of REPO_PAGE", async () => {
+    const calls = stubGql();
+    await syncGithub(env(fakeDb().db), new Date("2026-10-09T05:00:00Z"));
+    const list = calls.find((c) => c.query.includes("viewer"))!;
+    expect(list.query).not.toMatch(/\btext\b/);
+    expect(list.query).toContain("byteSize");
+    expect((list.variables as { n?: number }).n).toBe(REPO_PAGE);
+  });
+
   it("heatmap only daily (00 UTC) or when empty", async () => {
     const calls = stubGql();
     const { db } = fakeDb({ "COUNT(*)": [{ n: 5 }] });
@@ -167,7 +202,7 @@ describe("syncGithub", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(3 + 1); // 3 pages + one progress-notes call
+    expect(calls.length).toBe(3 + 1); // 3 pages + one repo-files call
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(MAX_REPOS);
     // 150 eligible public repos fetched, 100 kept, list cut after 3 pages: counts only, no names
     const cap = log.find((q) => q.sql.includes("'repo_cap'"))!;

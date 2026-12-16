@@ -80,6 +80,8 @@ for (const theme of ["dark", "light"]) {
       await page.goto("/");
       await loaded(page);
       await page.locator(".creator").scrollIntoViewIfNeeded();
+      // Let entrance fades finish (feed rows fade in over 0.3 s), so axe measures final colours, not a half-faded row.
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
       const r = await new AxeBuilder({ page }).analyze();
       expect(r.violations).toEqual([]);
     });

@@ -30,6 +30,7 @@ test("ledger: real table, default order, columns", async ({ page }) => {
   expect(await names(page)).toEqual(["Alpha", "Beta <b>x</b>", "NoSite", "Gamma"]); // featured first, then newest push
   const alpha = page.locator(".proj", { hasText: "Alpha" });
   await expect(alpha).toContainText("Alpha ships tiny tools fast");
+  await expect(alpha.locator(".lg-tag")).toHaveText("Building · Alpha ships tiny tools fast"); // stage from the repo's progress notes
   await expect(alpha).toContainText("Healthy");
   await expect(alpha).toContainText("TypeScript");
   await expect(alpha).toContainText("success");
@@ -148,6 +149,7 @@ test("pane content: stats, uptime strip, README inert, chart readout, links, sni
   const p = pane(page);
   await expect(p).toBeVisible();
   await expect(p).toContainText("Alpha ships tiny tools fast");
+  await expect(p).toContainText("Building · notes 2026-10-17");
   await expect(p).toContainText("v1.2.0");
   await expect(p).toContainText("12,345");
   await expect(p).toContainText("80");

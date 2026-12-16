@@ -18,6 +18,8 @@ export interface Project {
   // Showcase (from .devpulse.json + README). cover = same-origin `/img/<name>` or null; readme = plain-text excerpt (render via textContent).
   tagline: string | null; featured: boolean; cover: string | null; readme: string | null;
   links: { label: string; url: string }[];
+  // Stage from the repo's docs/next-session.md `## Status` block (null = no block yet). stageUpdated = YYYY-MM-DD from its `Updated:` line.
+  stage?: string | null; stageUpdated?: string | null;
 }
 export interface Language { lang: string; bytes: number; color: string | null; pct: number }
 export interface Languages { all: Language[] }

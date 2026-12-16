@@ -63,7 +63,7 @@ function row(p: Project, st: Status | null, bad: Set<string>) {
 
   const a = el("a", p.name, "lg-name", { href: toProjectPath(p.name) });
   a.dataset.vp = p.name;
-  const blurb = p.tagline ?? p.description;
+  const blurb = [p.stage, p.tagline ?? p.description].filter(Boolean).join(" · ");
   td("c-name", a, ...(blurb ? [el("span", blurb, "lg-tag")] : []));
 
   const lc = p.languages?.find((l) => l.lang === p.language)?.color;

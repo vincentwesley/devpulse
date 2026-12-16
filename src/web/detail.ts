@@ -152,6 +152,7 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
 
   const dl = el("dl", "", "dt-stats");
   const row = (k: string, v: string) => { const g = el("div"); add(g, el("dt", k), el("dd", v)); add(dl, g); };
+  if (p.stage) row("Stage", `${p.stage}${p.stageUpdated ? ` · notes ${p.stageUpdated}` : ""}`);
   row("Stars", p.stars.toLocaleString("en"));
   row("Forks", p.forks.toLocaleString("en"));
   if (p.license) row("License", p.license);

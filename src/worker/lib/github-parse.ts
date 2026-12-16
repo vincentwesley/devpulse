@@ -1,6 +1,6 @@
 // Pure GitHub response parsers (no I/O).
 import { HIDDEN_REPOS } from "../config";
-export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string }
+export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
 const MAX_DEPS_FILE = 8 * 1024;
@@ -20,12 +20,52 @@ export const isHidden = (name: string | undefined, hidden: readonly string[] = H
   return n !== "" && (hidden.includes(n) || (parts.length === 1 && parts[0] === n));
 };
 
-/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped or the profile README repo; public or private). */
-export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics"> & { name?: string; full_name?: string }): boolean =>
-  !r.fork && !r.archived && !r.topics?.includes(IGNORE) && !isHidden(r.full_name ?? r.name);
+/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped by name, scrapped in its progress notes, or the profile README repo; public or private). */
+export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics" | "stage"> & { name?: string; full_name?: string }): boolean =>
+  !r.fork && !r.archived && !r.topics?.includes(IGNORE) && !isHidden(r.full_name ?? r.name) && !(r.stage && HIDE_STAGES.has(r.stage));
+
+// ---- Project stage, from the `## Status` block every repo keeps in docs/next-session.md ----
+// Both of Vin's Claude accounts update that block at the end of every session (repo CLAUDE.md "Progress notes" rule),
+// and the project tracker is synced from it, so the hub reads the same words without a second copy to keep current.
+export const STAGES = ["Next", "Planning", "Building", "In review", "Shipped", "Paused", "Scrapped"] as const;
+export type Stage = (typeof STAGES)[number];
+/** Stages that take a project off the hub (its repo and data are left alone). */
+export const HIDE_STAGES: ReadonlySet<Stage> = new Set<Stage>(["Scrapped"]);
+// Leading words of the `Status:` line -> stage. The six canonical words plus the obvious synonyms a session might write.
+const STAGE_WORDS: [RegExp, Stage][] = [
+  [/^next\b/i, "Next"], [/^(planning|planned|idea)\b/i, "Planning"], [/^(building|in\s+progress|wip|active)\b/i, "Building"],
+  [/^(in\s+review|review)\b/i, "In review"], [/^(shipped|done|complete[d]?|finished|live|maintenance)\b/i, "Shipped"],
+  [/^(paused|parked|on\s+hold)\b/i, "Paused"], [/^(scrapped|archived|cancell?ed|dropped|abandoned)\b/i, "Scrapped"],
+];
+const NOTES_SCAN = 6 * 1024; // the block sits at the top; never scan a whole long file
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})\b/;
+
+/** `## Status` block -> { stage, updated }. Only a known stage word and a real YYYY-MM-DD date are kept; every other line
+ *  (what changed, next step, what waits on Vin) is ignored and never stored. Missing or unknown -> nulls (no placeholder). */
+export function parseStage(md: string | null | undefined): { stage: Stage | null; updated: string | null } {
+  const out: { stage: Stage | null; updated: string | null } = { stage: null, updated: null };
+  if (!md) return out;
+  let inBlock = false;
+  for (const raw of md.slice(0, NOTES_SCAN).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^#{1,6}\s/.test(line)) { if (inBlock) break; inBlock = /^#{1,6}\s+status\s*:?\s*$/i.test(line); continue; }
+    if (!inBlock) continue;
+    const m = /^(?:[-*+]\s+)?(?:\*\*|__)?(status|updated)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i.exec(line);
+    if (!m) continue;
+    const [key, val] = [m[1].toLowerCase(), m[2].replace(/[*_`]/g, "").trim()];
+    if (key === "status" && !out.stage) {
+      out.stage = STAGE_WORDS.find(([re]) => re.test(val))?.[1] ?? null;
+    } else if (key === "updated" && !out.updated) {
+      const d = DATE_RE.exec(val);
+      const iso = d ? `${d[1]}-${d[2]}-${d[3]}` : "", t = Date.parse(`${iso}T00:00:00Z`);
+      if (d && !Number.isNaN(t) && new Date(t).toISOString().startsWith(iso)) out.updated = iso; // real calendar dates only (no 2026-02-30)
+    }
+  }
+  return out;
+}
 
 /** Public, eligible; newest push first, capped at `max`. */
-export const selectProjects = (repos: Repo[], max = Infinity): Repo[] =>
+export const selectProjects = <R extends Repo>(repos: R[], max = Infinity): R[] =>
   repos
     .filter((r) => !r.private && isEligible(r))
     .sort((a, b) => (b.pushed_at ?? "").localeCompare(a.pushed_at ?? ""))
@@ -110,6 +150,7 @@ export interface GqlRepo {
   licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
   object?: { text?: string | null } | null;
   readme?: { text?: string | null } | null;
+  notes?: { text?: string | null } | null; // docs/next-session.md
 
   defaultBranchRef?: { target?: {
     statusCheckRollup?: { state?: string } | null;
@@ -123,6 +164,7 @@ export interface PubRepo extends Repo {
   repo_id: string | null; description: string | null; language: string | null; stars: number; forks: number; created_at: string | null;
   release_tag: string | null; release_at: string | null; license: string | null; commit_count: number; ci_state: string | null;
   deps: string[]; langs: Lang[]; showcase: Showcase; readme: string | null;
+  stage_updated: string | null; // YYYY-MM-DD from the notes' `Updated:` line
   commits: { repo: string; sha: string; message: string; author: string; ts: string; url: string }[];
 }
 /** Everything kept about private repos: counts and language bytes. No name, URL or message. */
@@ -131,12 +173,16 @@ export interface PrivAgg { repos: number; commits: number; langs: Lang[] }
 const langsOf = (n: GqlRepo): Lang[] =>
   (n.languages?.edges ?? []).flatMap((e) => (e ? [{ lang: e.node.name, bytes: e.size, color: e.node.color ?? null }] : []));
 
-const toRepo = (n: GqlRepo): Repo => ({
-  full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
-  topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
-});
+const toRepo = (n: GqlRepo): Repo & { stage_updated: string | null } => {
+  const s = parseStage(n.notes?.text); // parsed once; for a private repo only the stage is kept, to honour "Scrapped", and it is never stored
+  return {
+    full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
+    topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
+    stage: s.stage, stage_updated: n.isPrivate || !s.stage ? null : s.updated,
+  };
+};
 
-function mapPublic(r: Repo, n: GqlRepo): PubRepo {
+function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo): PubRepo {
   const t = n.defaultBranchRef?.target;
   const text = n.object?.text;
   return {
@@ -172,6 +218,13 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; pr
     for (const l of langsOf(n)) bytes.set(l.lang, { lang: l.lang, bytes: (bytes.get(l.lang)?.bytes ?? 0) + l.bytes, color: bytes.get(l.lang)?.color ?? l.color });
   }
   return { pub, priv: { repos: count, commits, langs: [...bytes.values()] }, eligible: all.length };
+}
+
+const GAP_LIST = 30;
+/** Public projects missing a blurb (GitHub description or showcase tagline) or a stage (notes `## Status` block). Names are public repos only. */
+export function hubGaps(pub: PubRepo[]): { noBlurb: string[]; noStage: string[] } {
+  const names = (f: (r: PubRepo) => boolean) => pub.filter(f).map((r) => r.name).sort().slice(0, GAP_LIST);
+  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage) };
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

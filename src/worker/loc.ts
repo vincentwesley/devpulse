@@ -26,7 +26,7 @@ async function listPrivate(env: Env): Promise<string[] | null> {
   try {
     const conn = (await gql<{ data?: { viewer?: { repositories: { pageInfo?: { hasNextPage: boolean }; nodes: ({ nameWithOwner: string; isArchived: boolean; repositoryTopics?: { nodes?: ({ topic: { name: string } } | null)[] } } | null)[] } } } }>(env, PRIVATE_QUERY, {})).data?.viewer?.repositories;
     const nodes = conn?.pageInfo?.hasNextPage ? undefined : conn?.nodes; // more than one page: list incomplete, keep the old total
-    return nodes ? nodes.flatMap((n) => n && isEligible({ archived: n.isArchived, topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])) }) ? [n.nameWithOwner] : []) : null;
+    return nodes ? nodes.flatMap((n) => n && isEligible({ name: n.nameWithOwner, archived: n.isArchived, topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])) }) ? [n.nameWithOwner] : []) : null;
   } catch { console.warn("private repo list failed"); return null; }
 }
 

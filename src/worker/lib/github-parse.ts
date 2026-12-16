@@ -1,4 +1,5 @@
 // Pure GitHub response parsers (no I/O).
+import { HIDDEN_REPOS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string }
 
 const IGNORE = "devpulse-ignore";
@@ -11,8 +12,17 @@ export const isHttps = (u: string | null | undefined): boolean => {
 /** Valid https homepage or null (= no site to monitor). */
 export const siteUrl = (r: Repo): string | null => (isHttps(r.homepage?.trim()) ? r.homepage!.trim() : null);
 
-/** Non-fork, non-archived, not `devpulse-ignore` (public or private). */
-export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics">): boolean => !r.fork && !r.archived && !r.topics?.includes(IGNORE);
+/** True for a scrapped project on the HIDDEN_REPOS list ("owner/name" or "name", any case), or for the
+ *  owner's GitHub profile README repo ("owner/owner"), which is a profile page, not a project. */
+export const isHidden = (name: string | undefined, hidden: readonly string[] = HIDDEN_REPOS): boolean => {
+  const parts = (name ?? "").toLowerCase().split("/");
+  const n = parts.pop()!;
+  return n !== "" && (hidden.includes(n) || (parts.length === 1 && parts[0] === n));
+};
+
+/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped or the profile README repo; public or private). */
+export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics"> & { name?: string; full_name?: string }): boolean =>
+  !r.fork && !r.archived && !r.topics?.includes(IGNORE) && !isHidden(r.full_name ?? r.name);
 
 /** Public, eligible; newest push first, capped at `max`. */
 export const selectProjects = (repos: Repo[], max = Infinity): Repo[] =>

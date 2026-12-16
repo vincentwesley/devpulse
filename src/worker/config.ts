@@ -21,3 +21,7 @@ export const UPTIME_DAYS = 30;
 export const RETENTION_DAYS = 90;
 export const POSTS = 5;
 export const HEATMAP_DAYS = 365;
+
+// Scrapped projects the hub never shows (matched on the repo name, any case). Their repos and data are left alone.
+// The `devpulse-ignore` topic does the same per repo; this list is for repos we'd rather not touch.
+export const HIDDEN_REPOS: readonly string[] = ["duereminder", "paddyfield", "synthwave-drive"];

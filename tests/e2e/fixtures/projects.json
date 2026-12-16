@@ -1,5 +1,7 @@
 [
  {
+  "stage": "Building",
+  "stageUpdated": "2026-10-17",
   "ciState": null,
   "description": "Alpha <i>tool</i> for testing",
   "topics": [
@@ -217,6 +219,8 @@
   ]
  },
  {
+  "stage": null,
+  "stageUpdated": null,
   "ciState": null,
   "description": null,
   "topics": [],
@@ -391,6 +395,8 @@
   "deps": []
  },
  {
+  "stage": null,
+  "stageUpdated": null,
   "ciState": "PENDING",
   "description": null,
   "topics": [],
@@ -421,6 +427,8 @@
   "deps": []
  },
  {
+  "stage": null,
+  "stageUpdated": null,
   "ciState": null,
   "description": null,
   "topics": [],

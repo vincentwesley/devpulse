@@ -2,10 +2,10 @@
 
 ## Status
 - Status: In review
-- Updated: 2026-12-13
-- This session: two PRs that carry this same file, so they merge in either order. (1) Uptime re-check (branch claude/uptime-recheck): a site that newly fails is checked once more 3 s later before it counts as down; budget test worst case 15-min slots 42 fetches, hourly 48 (cap 50). (2) More repos (branch claude/more-repos): the hub keeps up to 100 public repos instead of 50 (owner had 43 on 2026-12-13), and `/api/health` gains `repos: {shown, eligible, capped}` (counts only, no names) so a cut list is visible instead of silent.
-- Next step: Vin reviews and merges security PR #8, the re-check PR and the more-repos PR, then deploys (no migration needed for either).
-- Waiting on Vin: merge PR #8 and both PRs above, `npx wrangler deploy`; email alerts (Email Routing + ALERT_TO); token renewal; optional PORTFOLIO_RSS_URL (the portfolio has /blog/feed.xml); the Cloudflare Workers Builds check fails on every PR branch (dashboard setting).
+- Updated: 2026-12-16
+- This session: hub keeps itself current (branch claude/hub-auto-stage, stacked on PR #14). Each repo's `docs/next-session.md` `## Status` block now drives a stage label (ledger blurb + detail "Stage" row) and `Status: Scrapped` takes a project off the hub, so scrapped projects no longer need a code edit. Same GraphQL query (no extra request), migration 0008 (two columns), `/api/health` `gaps` lists public projects with no blurb or no stage. 181 unit tests, typecheck, build, wrangler dry run pass; e2e runs in CI only (no browser here).
+- Next step: Vin merges PR #14, then this PR, runs `npm run db:migrate:remote` (0008), then `npx wrangler deploy`; then fill the `gaps` that `/api/health` lists.
+- Waiting on Vin: merge #14 then this PR; migrate remote BEFORE deploy; email alerts (Email Routing + ALERT_TO); token renewal; optional PORTFOLIO_RSS_URL; the Cloudflare Workers Builds check fails on every PR branch (dashboard setting).
 
 Continue work on **DevPulse**, the public project hub, now at https://devpulse.vwesley.workers.dev (owner renamed the account workers.dev subdomain from vincentwesleybiz to vwesley on 2026-10-24; the old host is gone; the vin-context MCP connector or other Workers may still point at the old host; Atom entry ids intentionally keep the `tag:devpulse.vincentwesleybiz.workers.dev` prefix). Round 3 (Ledger + bento redesign, freshness backend) and round 4 (perf, tap targets, Trusted Types, LOC retry, print styles, cleanup) are DEPLOYED, current version f34716a3 (rollbacks: cbeac656, 29f505ca). Repo is PUBLIC. Migrations 0001-0007 applied remotely (0007 dropped the unused `ci` table). Live smoke 2026-10-26: axe 0 violations (both themes, 390 + 1280), no overflow/console/CSP errors, 429 limiter, offline, deep links, palette all pass; Lighthouse mobile perf 98 / a11y 100 / BP 100 / SEO 100, CLS 0, LCP 2.3 s; initial JS 31 KB gz (lazy palette/detail/motion chunks). 162 unit + 114 e2e green. CSP: `style-src 'self'` (no unsafe-inline), inline theme script allowed by a build-time sha256 in `script-src`, Trusted Types enforced (one `devpulse` policy for `/sw.js`). Only do what the owner asks.
 
@@ -41,6 +41,9 @@ Freshness (round 3, migration 0006, deployed): 15-min GraphQL change check with 
 2. Alerts: Cloudflare dashboard > Email > Email Routing for `vwesley.dev`: enable, add your address as a destination, click the verification link. Then `npx wrangler secret put ALERT_TO` (that address). `ALERT_FROM` var is `alerts@vwesley.dev` (change in `wrangler.jsonc` if the domain differs). Without them alerts stay off.
 3. Regenerate the GitHub token before it expires (banner and email appear at 14 days left).
 4. Optional: `PSI_KEY` secret, `PORTFOLIO_RSS_URL`, repo "Website" fields for uptime, `.devpulse.json` showcase/deps.
+
+## Hub content sources (2026-12-16)
+Project list = public non-fork non-archived repos minus `devpulse-ignore`, `HIDDEN_REPOS` (config.ts; for repos we won't touch, e.g. duereminder) and repos whose notes say `Status: Scrapped`. Stage = notes `## Status` block (`parseStage` in lib/github-parse.ts: stage word + YYYY-MM-DD only, first 6 KB, nothing else stored; private repos only for Scrapped). Blurb = `.devpulse.json` tagline, else GitHub description. `/api/health` `gaps.noBlurb` / `gaps.noStage` (public names, max 30 each) are the to-do list for filling a thin entry. The LOC job's private list (loc.ts) does not read notes, so a private repo marked Scrapped still counts in private LOC totals (aggregate only).
 
 ## Known gaps / ideas
 1. Public repos beyond 100 (or beyond the 150 most recently pushed repos, private included) are dropped; `/api/health` `repos.capped` turns true when that happens. LOC covers 45 repos/day with rotation.

@@ -7,7 +7,7 @@ const s = Date.parse("2025-10-10T00:00:00Z");
 for (let i = 0; i < 365; i++) days.push({ date: new Date(s + i * 864e5).toISOString().slice(0, 10), count: (i * 7) % 11 > 6 ? (i % 5) + 1 : 0 });
 w("heatmap.json", { days });
 const wk = (n) => Array.from({ length: 26 }, (_, i) => ({ week: 1760000000 + i * 604800, add: ((i * 37 + n) % 90) + 5, del: ((i * 53 + n) % 40) }));
-const hub = (o) => ({ ciState: null, description: null, topics: [], language: null, stars: 0, forks: 0, createdAt: "2025-01-01T00:00:00Z", pushedAt: null, release: null, license: null, commitCount: null, loc: null, languages: [], codeFreq: [], tagline: null, featured: false, cover: null, readme: null, links: [], ...o });
+const hub = (o) => ({ stage: null, stageUpdated: null, ciState: null, description: null, topics: [], language: null, stars: 0, forks: 0, createdAt: "2025-01-01T00:00:00Z", pushedAt: null, release: null, license: null, commitCount: null, loc: null, languages: [], codeFreq: [], tagline: null, featured: false, cover: null, readme: null, links: [], ...o });
 w("projects.json", [
   hub({ repo: "vincentwesley/alpha", name: "Alpha", url: "https://alpha.example.com", up: true, uptime30d: 99.87, latencyMs: [120, 140, 110, 300, 150, 130],
     ci: { status: "completed", conclusion: "success", url: "https://github.com/o/alpha/actions/runs/1" },
@@ -16,7 +16,7 @@ w("projects.json", [
     description: "Alpha <i>tool</i> for testing", topics: ["vite", "cloudflare"], language: "TypeScript", stars: 7, forks: 2, license: "MIT", pushedAt: "2026-10-18T10:00:00Z",
     release: { tag: "v1.2.0", at: "2026-10-01T00:00:00Z" }, loc: 12345, commitCount: 80,
     languages: [{ lang: "TypeScript", bytes: 700, color: "#3178c6", pct: 70 }, { lang: "CSS", bytes: 300, color: "red; background:url(x)", pct: 30 }], codeFreq: wk(1),
-    tagline: "Alpha ships tiny tools fast", featured: true, cover: "/img/alpha?v=0a1b2c3d",
+    tagline: "Alpha ships tiny tools fast", featured: true, stage: "Building", stageUpdated: "2026-10-17", cover: "/img/alpha?v=0a1b2c3d",
     readme: ["Alpha is a test project.", "- fast builds", "- <img src=x onerror=window.__pwn=1>", "Second paragraph with <b>markup</b>."].join("\n"),
     links: [{ label: "Docs", url: "https://docs.example.com/alpha" }, { label: "Bad", url: "javascript:alert(1)" }] }),
   hub({ repo: "vincentwesley/beta", name: "Beta <b>x</b>", url: "https://beta.example.com", up: false, uptime30d: 80.5, latencyMs: [200],

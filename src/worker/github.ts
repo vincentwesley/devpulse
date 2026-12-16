@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { COMMITS_KEPT, COMMITS_PER_REPO, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, REPO_PAGE } from "./config";
-import { mapCalendar, mapRepos, siteUrl, type CalendarResp, type GqlRepo, type ReposResp } from "./lib/github-parse";
+import { hubGaps, mapCalendar, mapRepos, siteUrl, type CalendarResp, type GqlRepo, type ReposResp } from "./lib/github-parse";
 import { TIMEOUT_MS } from "./lib/http";
 import { JobError, noteExpiry } from "./lib/jobs";
 
@@ -22,6 +22,7 @@ id nameWithOwner name isPrivate isArchived updatedAt description homepageUrl ${T
 primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
 object(expression:"HEAD:.devpulse.json"){...on Blob{text}} readme:object(expression:"HEAD:README.md"){...on Blob{text}}
+notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{text}}
 defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate url author{name user{login}}}}}}}
 }}}}`;
 // Change check: same ordering and fields the fingerprint needs, none of the heavy ones (languages, README, history).
@@ -97,9 +98,9 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ]),
     ...repos.flatMap((r) => [
       db.prepare(
-        "INSERT INTO projects (repo,name,url,topics,deps,description,language,stars,forks,created_at,pushed_at,release_tag,release_at,license,commit_count,ci_state,tagline,featured,cover_path,readme_excerpt,links_json,updated_at,repo_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
-        "ON CONFLICT(repo) DO UPDATE SET name=excluded.name,url=excluded.url,topics=excluded.topics,deps=excluded.deps,description=excluded.description,language=excluded.language,stars=excluded.stars,forks=excluded.forks,created_at=excluded.created_at,pushed_at=excluded.pushed_at,release_tag=excluded.release_tag,release_at=excluded.release_at,license=excluded.license,commit_count=excluded.commit_count,ci_state=excluded.ci_state,tagline=excluded.tagline,featured=excluded.featured,cover_path=excluded.cover_path,readme_excerpt=excluded.readme_excerpt,links_json=excluded.links_json,updated_at=excluded.updated_at,repo_id=excluded.repo_id",
-      ).bind(r.full_name, r.name, siteUrl(r), JSON.stringify(r.topics), JSON.stringify(r.deps), r.description, r.language, r.stars, r.forks, r.created_at, r.pushed_at ?? null, r.release_tag, r.release_at, r.license, r.commit_count, r.ci_state, r.showcase.tagline, r.showcase.featured ? 1 : 0, r.showcase.image, r.readme, JSON.stringify(r.showcase.links), ts, r.repo_id),
+        "INSERT INTO projects (repo,name,url,topics,deps,description,language,stars,forks,created_at,pushed_at,release_tag,release_at,license,commit_count,ci_state,tagline,featured,cover_path,readme_excerpt,links_json,updated_at,repo_id,stage,stage_updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(repo) DO UPDATE SET name=excluded.name,url=excluded.url,topics=excluded.topics,deps=excluded.deps,description=excluded.description,language=excluded.language,stars=excluded.stars,forks=excluded.forks,created_at=excluded.created_at,pushed_at=excluded.pushed_at,release_tag=excluded.release_tag,release_at=excluded.release_at,license=excluded.license,commit_count=excluded.commit_count,ci_state=excluded.ci_state,tagline=excluded.tagline,featured=excluded.featured,cover_path=excluded.cover_path,readme_excerpt=excluded.readme_excerpt,links_json=excluded.links_json,updated_at=excluded.updated_at,repo_id=excluded.repo_id,stage=excluded.stage,stage_updated=excluded.stage_updated",
+      ).bind(r.full_name, r.name, siteUrl(r), JSON.stringify(r.topics), JSON.stringify(r.deps), r.description, r.language, r.stars, r.forks, r.created_at, r.pushed_at ?? null, r.release_tag, r.release_at, r.license, r.commit_count, r.ci_state, r.showcase.tagline, r.showcase.featured ? 1 : 0, r.showcase.image, r.readme, JSON.stringify(r.showcase.links), ts, r.repo_id, r.stage ?? null, r.stage_updated),
       db.prepare("DELETE FROM languages WHERE repo=?").bind(r.full_name),
       ...(r.langs.length ? [db.prepare(`INSERT INTO languages (repo,lang,bytes,color) VALUES ${rows(r.langs.length, 4)}`).bind(...r.langs.flatMap((l) => [r.full_name, l.lang, l.bytes, l.color]))] : []),
       ...(r.commits.length ? [db.prepare(`INSERT INTO commits_recent (repo,sha,message,author,ts,url) VALUES ${rows(r.commits.length, 6)} ON CONFLICT(sha) DO UPDATE SET repo=excluded.repo WHERE repo NOT IN (SELECT repo FROM projects)`).bind(...r.commits.flatMap((c) => [c.repo, c.sha, c.message, c.author, c.ts, c.url]))] : []),
@@ -110,6 +111,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(await fingerprint(nodes)),
     // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
     db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
+    // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).
+    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(hubGaps(repos))),
     // Truncated list = incomplete private totals: keep the previous ones.
     ...(more ? [] : [
       db.prepare("DELETE FROM totals_private"),

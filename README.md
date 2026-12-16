@@ -14,7 +14,7 @@ npm run typecheck && npm test && npm run build
 ```
 
 ## Deploy
-**Migrate remote BEFORE deploy**: `npm run db:migrate:remote`, then `npx wrangler deploy`. New code reads columns/tables that only exist after the migration (e.g. 0005 showcase columns); deploying first breaks `/api/projects`.
+**Migrate remote BEFORE deploy**: `npm run db:migrate:remote`, then `npx wrangler deploy`. New code reads columns/tables that only exist after the migration (e.g. 0005 showcase columns, 0008 stage columns); deploying first breaks `/api/projects`.
 
 ## Secrets and network calls
 Worker secrets (never committed; see `.dev.vars.example`):
@@ -23,6 +23,23 @@ Worker secrets (never committed; see `.dev.vars.example`):
 - `ALERT_TO` (optional): the address that receives alert emails; it must be a verified destination in Cloudflare Email Routing. Var `ALERT_FROM` (`wrangler.jsonc`, `alerts@vwesley.dev`) must be on that Email Routing domain. The `send_email` binding `ALERT` has no destination in the config, so no address is committed. Setup: Cloudflare dashboard > Email > Email Routing for the domain > enable, add your address as a destination and verify it, then `npx wrangler secret put ALERT_TO`. Missing binding or secret = alerts silently off.
 
 Outbound calls (Worker only, never the browser): `api.github.com` (GraphQL sync, `stats/code_frequency`), `www.googleapis.com` (PageSpeed Insights, weekly Lighthouse scores), each monitored site and status page (uptime), and the optional blog RSS feed.
+
+## How the hub stays current (no hand edits)
+Everything on the hub comes from places the work already updates, so nobody edits DevPulse to keep it current:
+
+| What you see | Where it comes from | How it changes |
+|---|---|---|
+| Which projects show | Every public, non-fork, non-archived repo | New repo appears at the next sync; archive it, add the `devpulse-ignore` topic, or write `Status: Scrapped` in its notes to take it off |
+| Stage (Building, Shipped, ...) and "notes" date | The `## Status` block at the top of the repo's `docs/next-session.md` (`- Status:` and `- Updated:` lines) | Every Claude session updates that block before it ends (repo `CLAUDE.md`, "Progress notes"); the push triggers a sync |
+| One-line blurb | `.devpulse.json` `showcase.tagline`, else the GitHub repo description | Edit either |
+| Live link, uptime, Lighthouse | The repo's GitHub "Website" field (https) | Edit the field |
+| Commits, CI, release, languages, README excerpt | GitHub | Every push |
+
+The stage reader keeps only a known stage word (Next, Planning, Building, In review, Shipped, Paused, plus synonyms like Done or Parked) and a real `YYYY-MM-DD` date. The other lines of the block (what changed, next step, what waits on the owner) are never read into the database or shown. A private repo's notes are read only to honour `Scrapped`; nothing from them is stored. A missing or unrecognised block shows no stage (no placeholder).
+
+`/api/health` lists, by name, public projects that still have no blurb (`gaps.noBlurb`) or no stage (`gaps.noStage`), so a session can fix the gap at its source.
+
+A change shows within 15 minutes: any push or repo setting change moves the change-check fingerprint and runs a full sync; the hourly sync is the safety net. Reading the notes adds no request (same GraphQL query as the README) and about 0.7 ms of CPU per 50 repos.
 
 ## Freshness and alerts
 Cron every 15 min. Each non-hourly slot runs one small GraphQL change check (id, names, pushedAt, updatedAt, visibility, archived, CI state; stored as a SHA-256 in `meta`) and does a full sync only when it changed; the hourly slot always syncs. A sync that returns 0 repos, or fewer than half of the stored count, is refused (logged as a failed job, nothing deleted). A repo renamed on GitHub is matched by its permanent id: every table is re-keyed in one batch, the old name is kept in `repo_alias`, and `/badge`, `/card`, `/p`, `/img` 301 to the canonical name (lookups are case-insensitive). History of repos that really left is deleted by the daily prune after 7 days. Uptime runs after the GitHub step in the same slot, so it never records under an old name. The redirects are `no-store` so case variants cannot grow the edge cache.

@@ -20,7 +20,7 @@ export const isHidden = (name: string | undefined, hidden: readonly string[] = H
   return n !== "" && (hidden.includes(n) || (parts.length === 1 && parts[0] === n));
 };
 
-/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped by name, scrapped in its progress notes, or the profile README repo; public or private). */
+/** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped by name, the profile README repo, or scrapped in a public repo's progress notes). */
 export const isEligible = (r: Pick<Repo, "fork" | "archived" | "topics" | "stage"> & { name?: string; full_name?: string }): boolean =>
   !r.fork && !r.archived && !r.topics?.includes(IGNORE) && !isHidden(r.full_name ?? r.name) && !(r.stage && HIDE_STAGES.has(r.stage));
 
@@ -150,7 +150,6 @@ export interface GqlRepo {
   licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
   object?: { text?: string | null } | null;
   readme?: { text?: string | null } | null;
-  notes?: { text?: string | null } | null; // docs/next-session.md
 
   defaultBranchRef?: { target?: {
     statusCheckRollup?: { state?: string } | null;
@@ -173,14 +172,22 @@ export interface PrivAgg { repos: number; commits: number; langs: Lang[] }
 const langsOf = (n: GqlRepo): Lang[] =>
   (n.languages?.edges ?? []).flatMap((e) => (e ? [{ lang: e.node.name, bytes: e.size, color: e.node.color ?? null }] : []));
 
-const toRepo = (n: GqlRepo): Repo & { stage_updated: string | null } => {
-  const s = parseStage(n.notes?.text); // parsed once; for a private repo only the stage is kept, to honour "Scrapped", and it is never stored
+/** A repo's stage and the date on its notes' `Updated:` line, keyed by `owner/name`. Public repos only. */
+export interface StageInfo { stage: Stage | null; updated: string | null }
+export type StageMap = ReadonlyMap<string, StageInfo>;
+
+const toRepo = (n: GqlRepo, stages: StageMap = new Map()): Repo & { stage_updated: string | null } => {
+  const s = n.isPrivate ? undefined : stages.get(n.nameWithOwner); // private notes are never fetched
   return {
     full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
     topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
-    stage: s.stage, stage_updated: n.isPrivate || !s.stage ? null : s.updated,
+    stage: s?.stage ?? null, stage_updated: s?.stage ? s.updated : null,
   };
 };
+
+/** Public repos that could be shown (stage aside), most recently pushed first: the ones whose notes the sync reads. */
+export const noteCandidates = (nodes: GqlRepo[], max: number): string[] =>
+  selectProjects(nodes.map((n) => toRepo(n)), max).map((r) => r.full_name);
 
 function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo): PubRepo {
   const t = n.defaultBranchRef?.target;
@@ -203,9 +210,9 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo): PubR
 }
 
 /** Split into public project rows (capped) and private aggregates; private details die here. */
-export function mapRepos(nodes: GqlRepo[], max = Infinity): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
+export function mapRepos(nodes: GqlRepo[], max = Infinity, stages: StageMap = new Map()): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
   const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
-  const repos = nodes.map(toRepo);
+  const repos = nodes.map((n) => toRepo(n, stages));
   const all = selectProjects(repos);
   const pub = all.slice(0, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
   const bytes = new Map<string, Lang>();

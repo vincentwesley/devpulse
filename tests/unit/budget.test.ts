@@ -27,6 +27,7 @@ describe("per-slot subrequest budget", () => {
       if (u.endsWith("/graphql")) {
         const { query, variables } = JSON.parse(init!.body as string);
         if (query.includes("contributionCalendar")) return json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [{ date: "2026-10-01", contributionCount: 1 }] }] } } } } });
+        if (query.includes("repository(owner:")) return json({ data: {} }); // progress notes
         if (query.includes("privacy:PRIVATE")) return json({ data: { viewer: { repositories: { nodes: privs } } } });
         const i = variables.after ? Number(variables.after) : 0;
         const nodes = [...pubs, ...privs].slice(i * 50, i * 50 + 50);
@@ -60,10 +61,10 @@ describe("per-slot subrequest budget", () => {
       const d = new Date(t);
       if (d.getUTCHours() === 0 && d.getUTCMinutes() === 30) { seen.loc = true; expect(fetched.some((u) => u.includes("code_frequency"))).toBe(true); }
       if (d.getUTCDay() === 1 && d.getUTCHours() === 1 && d.getUTCMinutes() === 0) { seen.psi = true; expect(fetched.some((u) => u.includes("pagespeedonline"))).toBe(true); expect(fetched.length).toBe(30); }
-      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) { seen.hourly = true; expect(fetched.filter((u) => u.includes("code_frequency")).length).toBe(4); /* retryLoc worst case (fakeDb answers its pending query with all 60 repos) */ expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(3 + 1); } // 3 repo pages + heatmap
-      // Worst case, fingerprint changed every slot (empty meta): 1 change check + 3 repo pages + heatmap, on top of <= 30 uptime fetches.
+      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) { seen.hourly = true; expect(fetched.filter((u) => u.includes("code_frequency")).length).toBe(4); /* retryLoc worst case (fakeDb answers its pending query with all 60 repos) */ expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(3 + 1 + 1); } // 3 repo pages + progress notes + heatmap
+      // Worst case, fingerprint changed every slot (empty meta): 1 change check + 3 repo pages + progress notes + heatmap, on top of <= 30 uptime fetches.
       if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) expect(sites, "hourly: 30 checks + 1 re-check").toBe(31);
-      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 15) { expect(sites, "15-min: 30 checks + 3 re-checks").toBe(33); seen.check = true; expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(1 + 3 + 1); }
+      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 15) { expect(sites, "15-min: 30 checks + 3 re-checks").toBe(33); seen.check = true; expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(1 + 3 + 1 + 1); }
     }
     expect(seen).toEqual({ loc: true, psi: true, hourly: true, check: true });
     expect(worstFetch).toBeLessThanOrEqual(FREE_CAP);

@@ -1,9 +1,15 @@
-// Cron heartbeats, token expiry and health math. Error CODES only, never messages (they can carry private repo names).
+// Cron heartbeats, token expiry and health math. Only error CODES are stored and served (auth, rate, http...), never messages.
 export type ErrCode = "auth" | "rate" | "http" | "parse" | "budget" | "unknown";
 
 export class JobError extends Error {
   constructor(public code: ErrCode, message: string = code) { super(message); }
 }
+/**
+ * A short, safe detail for logs: a JobError's own message (we write those, and they never hold a repo name, path or token),
+ * otherwise only the error's class name (TimeoutError, TypeError...). Never a foreign error message.
+ */
+export const errDetail = (e: unknown): string =>
+  e instanceof JobError ? e.message.slice(0, 80) : e instanceof Error ? e.name.slice(0, 40) : typeof e;
 export const errCode = (e: unknown): ErrCode =>
   e instanceof JobError ? e.code : e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError" || e instanceof TypeError) ? "http" : "unknown";
 
@@ -58,7 +64,7 @@ export function computeHealth(rows: JobRow[], exp: string | null | undefined, t 
     stale: since.length > 0,
     since: since.length ? new Date(Math.min(...since) * 1000).toISOString() : null,
     tokenDaysLeft: daysLeft(exp, t),
-    jobs: Object.fromEntries(rows.map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null }])),
+    jobs: Object.fromEntries(rows.map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
   };
 }
 

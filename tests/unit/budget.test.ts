@@ -15,6 +15,7 @@ describe("per-slot subrequest budget", () => {
   const pubs = Array.from({ length: 130 }, (_, i) => ({
     nameWithOwner: `o/r${i}`, name: `r${i}`, isPrivate: false, isArchived: false, homepageUrl: `https://r${i}.test`, pushedAt: `2026-10-01T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
     repositoryTopics: { nodes: [] }, defaultBranchRef: { target: { history: { totalCount: 5, nodes: [] } } },
+    object: { byteSize: 60 }, readme: { byteSize: 4_000 }, notes: { byteSize: 900 }, // sizes only: the repo list never asks for file text
   }));
   const privs = Array.from({ length: 20 }, (_, i) => ({ nameWithOwner: `o/p${i}`, name: `p${i}`, isPrivate: true, isArchived: false, repositoryTopics: { nodes: [] } }));
   const projects = Array.from({ length: 60 }, (_, i) => ({ repo: `o/r${i}`, url: `https://r${i}.test`, deps: JSON.stringify([`https://s${i % 12}.status.test/x`]) }));
@@ -27,10 +28,14 @@ describe("per-slot subrequest budget", () => {
       if (u.endsWith("/graphql")) {
         const { query, variables } = JSON.parse(init!.body as string);
         if (query.includes("contributionCalendar")) return json({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [{ contributionDays: [{ date: "2026-10-01", contributionCount: 1 }] }] } } } } });
-        if (query.includes("repository(owner:")) return json({ data: {} }); // progress notes
+        if (query.includes("repository(owner:")) { // repo files: one call, every alias
+          const data: Record<string, unknown> = {};
+          for (const k of Object.keys(variables)) if (k.startsWith("n")) { const i = Number(k.slice(1)); data[`r${i}`] = { dp: { text: JSON.stringify({ deps: [`https://status${i % 12}.test`] }) }, rm: { text: "# R" }, nt: { text: "## Status\n- Status: Building\n" } }; }
+          return json({ data });
+        }
         if (query.includes("privacy:PRIVATE")) return json({ data: { viewer: { repositories: { nodes: privs } } } });
         const i = variables.after ? Number(variables.after) : 0;
-        const nodes = [...pubs, ...privs].slice(i * 50, i * 50 + 50);
+        const nodes = [...pubs, ...privs].slice(i * variables.n, (i + 1) * variables.n);
         return json({ data: { viewer: { repositories: { pageInfo: { hasNextPage: i + 1 < 3 /* worst case: the full 3 pages */, endCursor: String(i + 1) }, nodes } } } });
       }
       if (u.includes("stats/code_frequency")) return json([[1700000000, 5, -2]]);
@@ -61,8 +66,8 @@ describe("per-slot subrequest budget", () => {
       const d = new Date(t);
       if (d.getUTCHours() === 0 && d.getUTCMinutes() === 30) { seen.loc = true; expect(fetched.some((u) => u.includes("code_frequency"))).toBe(true); }
       if (d.getUTCDay() === 1 && d.getUTCHours() === 1 && d.getUTCMinutes() === 0) { seen.psi = true; expect(fetched.some((u) => u.includes("pagespeedonline"))).toBe(true); expect(fetched.length).toBe(30); }
-      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) { seen.hourly = true; expect(fetched.filter((u) => u.includes("code_frequency")).length).toBe(4); /* retryLoc worst case (fakeDb answers its pending query with all 60 repos) */ expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(3 + 1 + 1); } // 3 repo pages + progress notes + heatmap
-      // Worst case, fingerprint changed every slot (empty meta): 1 change check + 3 repo pages + progress notes + heatmap, on top of <= 30 uptime fetches.
+      if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) { seen.hourly = true; expect(fetched.filter((u) => u.includes("code_frequency")).length).toBe(4); /* retryLoc worst case (fakeDb answers its pending query with all 60 repos) */ expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(3 + 1 + 1); } // 3 repo pages + repo files + heatmap
+      // Worst case, fingerprint changed every slot (empty meta): 1 change check + 3 repo pages + repo files + heatmap, on top of <= 30 uptime fetches.
       if (d.getUTCHours() === 3 && d.getUTCMinutes() === 0) expect(sites, "hourly: 30 checks + 1 re-check").toBe(31);
       if (d.getUTCHours() === 3 && d.getUTCMinutes() === 15) { expect(sites, "15-min: 30 checks + 3 re-checks").toBe(33); seen.check = true; expect(fetched.filter((u) => u.endsWith("/graphql")).length).toBe(1 + 3 + 1 + 1); }
     }

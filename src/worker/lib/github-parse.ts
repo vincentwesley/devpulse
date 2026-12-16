@@ -3,7 +3,7 @@ import { HIDDEN_REPOS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
-const MAX_DEPS_FILE = 8 * 1024;
+export const MAX_DEPS_FILE = 8 * 1024;
 
 export const isHttps = (u: string | null | undefined): boolean => {
   try { return new URL(u ?? "").protocol === "https:"; } catch { return false; }
@@ -148,8 +148,10 @@ export interface GqlRepo {
   languages?: { edges?: ({ size: number; node: { name: string; color?: string | null } } | null)[] } | null;
   latestRelease?: { tagName: string; publishedAt?: string | null } | null;
   licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
-  object?: { text?: string | null } | null;
-  readme?: { text?: string | null } | null;
+  // The repo list asks only for these files' sizes; their text comes from a separate call (see github.ts fetchBlobs).
+  object?: { text?: string | null; byteSize?: number | null } | null; // .devpulse.json
+  readme?: { text?: string | null; byteSize?: number | null } | null;
+  notes?: { text?: string | null; byteSize?: number | null } | null; // docs/next-session.md
 
   defaultBranchRef?: { target?: {
     statusCheckRollup?: { state?: string } | null;
@@ -174,10 +176,26 @@ const langsOf = (n: GqlRepo): Lang[] =>
 
 /** A repo's stage and the date on its notes' `Updated:` line, keyed by `owner/name`. Public repos only. */
 export interface StageInfo { stage: Stage | null; updated: string | null }
-export type StageMap = ReadonlyMap<string, StageInfo>;
+/** Everything the hub takes from a public repo's files: `.devpulse.json` (deps, showcase), README excerpt, notes stage. */
+export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null }
+export type ExtraMap = ReadonlyMap<string, Extra>;
 
-const toRepo = (n: GqlRepo, stages: StageMap = new Map()): Repo & { stage_updated: string | null } => {
-  const s = n.isPrivate ? undefined : stages.get(n.nameWithOwner); // private notes are never fetched
+/** Extra from the files' text (any may be null: missing, too big or not fetched). */
+export function extraFromText(devpulse: string | null | undefined, readme: string | null | undefined, notes: string | null | undefined): Extra {
+  const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
+  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), readme: readmeExcerpt(readme), ...parseStage(notes) };
+}
+export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null }
+/** Extra from a stored projects row: what the hub showed last time, kept when the files can't be read this sync. */
+export function extraFromRow(r: StoredExtra): Extra {
+  let links: Showcase["links"] = [];
+  try { const j = JSON.parse(r.links_json ?? "[]"); if (Array.isArray(j)) links = j.filter((l) => l && typeof l.label === "string" && typeof l.url === "string"); } catch { /* none */ }
+  const stage = (STAGES as readonly string[]).includes(r.stage ?? "") ? (r.stage as Stage) : null;
+  return { deps: parseDeps(r.deps ?? "[]"), showcase: { featured: !!r.featured, tagline: r.tagline, image: r.cover_path, links }, readme: r.readme_excerpt, stage, updated: stage ? r.stage_updated : null };
+}
+
+const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_updated: string | null } => {
+  const s = n.isPrivate ? undefined : extras.get(n.nameWithOwner); // private repos' files are never fetched
   return {
     full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
     topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
@@ -189,9 +207,8 @@ const toRepo = (n: GqlRepo, stages: StageMap = new Map()): Repo & { stage_update
 export const noteCandidates = (nodes: GqlRepo[], max: number): string[] =>
   selectProjects(nodes.map((n) => toRepo(n)), max).map((r) => r.full_name);
 
-function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo): PubRepo {
+function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Extra): PubRepo {
   const t = n.defaultBranchRef?.target;
-  const text = n.object?.text;
   return {
     ...r,
     repo_id: n.id ?? null,
@@ -200,21 +217,24 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo): PubR
     release_tag: n.latestRelease?.tagName ?? null, release_at: n.latestRelease?.publishedAt ?? null,
     license: n.licenseInfo?.spdxId && n.licenseInfo.spdxId !== "NOASSERTION" ? n.licenseInfo.spdxId : n.licenseInfo?.name ?? null,
     commit_count: t?.history?.totalCount ?? 0, ci_state: t?.statusCheckRollup?.state ?? null,
-    deps: text && text.length <= MAX_DEPS_FILE ? parseDeps(text) : [],
+    deps: x.deps,
     langs: langsOf(n),
-    showcase: text && text.length <= MAX_DEPS_FILE ? parseShowcase(text) : parseShowcase(""),
-    readme: readmeExcerpt(n.readme?.text), // public repos only: mapPublic never runs for private ones
+    showcase: x.showcase,
+    readme: x.readme, // public repos only: mapPublic never runs for private ones
     commits: (t?.history?.nodes ?? []).flatMap((c) =>
       c ? [{ repo: n.nameWithOwner, sha: c.oid, message: (c.messageHeadline ?? "").split("\n")[0], url: c.url ?? "", author: c.author?.user?.login ?? c.author?.name ?? "unknown", ts: c.committedDate ?? "" }] : []),
   };
 }
 
 /** Split into public project rows (capped) and private aggregates; private details die here. */
-export function mapRepos(nodes: GqlRepo[], max = Infinity, stages: StageMap = new Map()): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
+/** `extras` holds each public repo's file data; a repo missing from it is read from any text on its node (tests), else empty. */
+export function mapRepos(nodes: GqlRepo[], max = Infinity, extras: ExtraMap = new Map()): { pub: PubRepo[]; priv: PrivAgg; eligible: number } {
   const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
-  const repos = nodes.map((n) => toRepo(n, stages));
+  const ex = new Map(extras);
+  for (const n of nodes) if (!n.isPrivate && !ex.has(n.nameWithOwner)) ex.set(n.nameWithOwner, extraFromText(n.object?.text, n.readme?.text, n.notes?.text));
+  const repos = nodes.map((n) => toRepo(n, ex));
   const all = selectProjects(repos);
-  const pub = all.slice(0, max).map((r) => mapPublic(r, byName.get(r.full_name)!));
+  const pub = all.slice(0, max).map((r) => mapPublic(r, byName.get(r.full_name)!, ex.get(r.full_name)!));
   const bytes = new Map<string, Lang>();
   let count = 0, commits = 0;
   for (const r of repos) {

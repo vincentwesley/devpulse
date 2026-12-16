@@ -1,6 +1,6 @@
 import type { Env } from "./env";
-import { COMMITS_KEPT, COMMITS_PER_REPO, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX, NOTES_TIMEOUT_MS, REPO_PAGE } from "./config";
-import { HIDE_STAGES, hubGaps, mapCalendar, mapRepos, noteCandidates, parseStage, siteUrl, STAGES, type CalendarResp, type GqlRepo, type ReposResp, type Stage, type StageInfo } from "./lib/github-parse";
+import { BLOBS_MAX, BLOBS_TIMEOUT_MS, COMMITS_KEPT, COMMITS_PER_REPO, GQL_RETRY_DELAY_MS, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX_BYTES, README_MAX_BYTES, REPO_PAGE } from "./config";
+import { extraFromRow, extraFromText, HIDE_STAGES, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
 import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
 
 export const API = "https://api.github.com";
@@ -25,36 +25,52 @@ const REPOS_QUERY = `query($after:String,$n:Int!){viewer{repositories(first:$n,a
 id nameWithOwner name isPrivate isArchived updatedAt description homepageUrl ${TOPICS} stargazerCount forkCount createdAt pushedAt
 primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
-object(expression:"HEAD:.devpulse.json"){...on Blob{text}} readme:object(expression:"HEAD:README.md"){...on Blob{text}}
+object(expression:"HEAD:.devpulse.json"){...on Blob{byteSize}} readme:object(expression:"HEAD:README.md"){...on Blob{byteSize}}
+notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{byteSize}}
 defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate url author{name user{login}}}}}}}
 }}}}`;
-// Progress notes for up to NOTES_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in).
-const NOTES_PATH = "HEAD:docs/next-session.md";
-export function notesQuery(names: string[]): { query: string; variables: Record<string, string> } {
+// File text for up to BLOBS_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in),
+// and only the files the repo list showed to exist within the size limits.
+const FILES = [["dp", "HEAD:.devpulse.json"], ["rm", "HEAD:README.md"], ["nt", "HEAD:docs/next-session.md"]] as const;
+type FileKey = (typeof FILES)[number][0];
+export interface BlobWant { full: string; files: FileKey[] }
+
+/** Which of a repo's files to fetch: present on the default branch and within the size limits. */
+export function wantedFiles(n: GqlRepo): FileKey[] {
+  const ok = (b: { byteSize?: number | null } | null | undefined, max: number) => typeof b?.byteSize === "number" && b.byteSize <= max;
+  return [...(ok(n.object, MAX_DEPS_FILE) ? ["dp" as const] : []), ...(ok(n.readme, README_MAX_BYTES) ? ["rm" as const] : []), ...(ok(n.notes, NOTES_MAX_BYTES) ? ["nt" as const] : [])];
+}
+
+export function blobsQuery(wants: BlobWant[]): { query: string; variables: Record<string, string> } {
   const variables: Record<string, string> = {};
   const vars: string[] = [], fields: string[] = [];
-  names.forEach((full, i) => {
+  wants.forEach(({ full, files }, i) => {
     const [owner, name] = full.split("/");
     variables[`o${i}`] = owner; variables[`n${i}`] = name;
     vars.push(`$o${i}:String!,$n${i}:String!`);
-    fields.push(`r${i}:repository(owner:$o${i},name:$n${i}){object(expression:"${NOTES_PATH}"){...on Blob{text}}}`);
+    fields.push(`r${i}:repository(owner:$o${i},name:$n${i}){${FILES.filter(([k]) => files.includes(k)).map(([k, path]) => `${k}:object(expression:"${path}"){...on Blob{text}}`).join(" ")}}`);
   });
   return { query: `query(${vars.join(",")}){${fields.join(" ")}}`, variables };
 }
-type NotesResp = { data?: Record<string, { object?: { text?: string | null } | null } | null> };
+type Blob = { text?: string | null } | null | undefined;
+type BlobsResp = { data?: Record<string, Partial<Record<FileKey, Blob>> | null> };
 
-/** Stage per repo from its notes. Throws on any failure: the caller keeps the stored stages instead. */
-export async function fetchStages(env: Env, names: string[]): Promise<Map<string, StageInfo>> {
-  const out = new Map<string, StageInfo>();
-  if (!names.length) return out;
-  const { query, variables } = notesQuery(names);
-  const data = (await gql<NotesResp>(env, query, variables, NOTES_TIMEOUT_MS)).data;
-  if (!data) throw new JobError("parse", "graphql notes: no data");
-  names.forEach((full, i) => out.set(full, parseStage(data[`r${i}`]?.object?.text)));
+/** Each wanted repo's file data. Repos with no file to read need no request. Throws on any failure: the caller keeps stored data. */
+export async function fetchBlobs(env: Env, nodes: GqlRepo[]): Promise<Map<string, Extra>> {
+  const out = new Map<string, Extra>();
+  const wants = nodes.map((n) => ({ full: n.nameWithOwner, files: wantedFiles(n) }));
+  for (const w of wants) if (!w.files.length) out.set(w.full, extraFromText(null, null, null));
+  const ask = wants.filter((w) => w.files.length);
+  if (!ask.length) return out;
+  const { query, variables } = blobsQuery(ask);
+  const data = (await gql<BlobsResp>(env, query, variables, BLOBS_TIMEOUT_MS)).data;
+  if (!data) throw new JobError("parse", "graphql files: no data");
+  ask.forEach(({ full }, i) => { const r = data[`r${i}`]; out.set(full, extraFromText(r?.dp?.text, r?.rm?.text, r?.nt?.text)); });
   return out;
 }
 
-const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
+const RETRYABLE = new Set(["graphql 502", "graphql 503", "graphql 504"]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Change check: same ordering and fields the fingerprint needs, none of the heavy ones (languages, README, history).
 const CHECK_REPOS = 100; // ponytail: fingerprint covers the 100 most recently pushed repos; the hourly full sync is the safety net for the rest
@@ -95,37 +111,48 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
 
   // (1) one GraphQL query per page (<= MAX_REPO_PAGES). Any failure throws before a single write, so a bad sync never deletes data.
   const nodes: GqlRepo[] = [];
-  let after: string | null = null, more = false;
+  let after: string | null = null, more = false, retries = 1;
+  const page = async (vars: object): Promise<ReposResp> => {
+    try { return await gql<ReposResp>(env, REPOS_QUERY, vars); } catch (e) {
+      if (!(retries > 0 && e instanceof JobError && RETRYABLE.has(e.message))) throw e;
+      retries--; // GitHub's own timeout: one more try per sync, after a short wait
+      console.warn(`repo list ${e.message}, retrying once`);
+      await sleep(GQL_RETRY_DELAY_MS);
+      return gql<ReposResp>(env, REPOS_QUERY, vars);
+    }
+  };
   for (let i = 0; i < MAX_REPO_PAGES; i++) {
-    const conn: NonNullable<NonNullable<ReposResp["data"]>["viewer"]>["repositories"] | undefined = (await gql<ReposResp>(env, REPOS_QUERY, { after, n: REPO_PAGE })).data?.viewer?.repositories;
+    const conn: NonNullable<NonNullable<ReposResp["data"]>["viewer"]>["repositories"] | undefined = (await page({ after, n: REPO_PAGE })).data?.viewer?.repositories;
     if (!conn) throw new JobError("parse", "graphql repositories: no data");
     nodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n));
     more = conn.pageInfo.hasNextPage;
     if (!more) break;
     after = conn.pageInfo.endCursor;
   }
-  // Wipe guard input and the fallback stages, in one read.
-  const prev = (await db.prepare("SELECT repo, repo_id, stage, stage_updated FROM projects").all<{ repo: string; repo_id: string | null; stage: string | null; stage_updated: string | null }>()).results;
+  // Wipe guard input and each project's stored file data (the fallback), in one read.
+  const prev = (await db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated FROM projects")
+    .all<{ repo: string; repo_id: string | null } & StoredExtra>()).results;
 
-  // (2) stages from each public repo's progress notes, in their own call. A failure here never fails the sync:
-  // those repos keep the stage stored last time, and repos remembered as Scrapped stay hidden.
+  // (2) each public repo's files (.devpulse.json, README, progress notes), in their own call. A failure here never fails the sync:
+  // those projects keep what they showed last time, and repos remembered as Scrapped stay hidden.
+  const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
   const candidates = noteCandidates(nodes, Infinity);
-  const wanted = candidates.slice(0, NOTES_MAX);
-  let fresh = new Map<string, StageInfo>();
-  try { fresh = await fetchStages(env, wanted); } catch (e) { console.warn(`progress notes sync failed: ${errCode(e)} (${errDetail(e)}), keeping stored stages`); }
-  const stages = new Map<string, StageInfo>(prev.map((p) => [p.repo, { stage: isStage(p.stage) ? p.stage : null, updated: p.stage_updated }]));
-  const stale = candidates.some((full) => !fresh.has(full)); // notes call failed, or more candidates than NOTES_MAX
+  let fresh = new Map<string, Extra>();
+  try { fresh = await fetchBlobs(env, candidates.slice(0, BLOBS_MAX).map((f) => byName.get(f)!)); } catch (e) { console.warn(`repo files sync failed: ${errCode(e)} (${errDetail(e)}), keeping stored project data`); }
+  const extras = new Map<string, Extra>(prev.map((p) => [p.repo, extraFromRow(p)]));
+  const stale = candidates.some((full) => !fresh.has(full)); // files call failed, or more candidates than BLOBS_MAX
   if (stale) {
     const row = await db.prepare("SELECT value FROM meta WHERE key='scrapped'").first<{ value: string }>();
     let remembered: unknown = [];
     try { remembered = JSON.parse(row?.value ?? "[]"); } catch { /* unreadable list: nothing remembered */ }
-    if (Array.isArray(remembered)) for (const full of remembered) if (typeof full === "string") stages.set(full, { stage: "Scrapped", updated: null });
+    if (Array.isArray(remembered)) for (const full of remembered) if (typeof full === "string") extras.set(full, { ...(extras.get(full) ?? extraFromText(null, null, null)), stage: "Scrapped" });
   }
-  for (const [full, s] of fresh) stages.set(full, s);
+  for (const [full, x] of fresh) extras.set(full, x);
+  for (const full of candidates) if (!extras.has(full)) extras.set(full, extraFromText(null, null, null)); // new repo beyond BLOBS_MAX, or files call failed
   const shown = new Set(candidates);
-  const scrapped = [...stages].filter(([full, s]) => shown.has(full) && s.stage && HIDE_STAGES.has(s.stage)).map(([full]) => full).sort();
+  const scrapped = [...extras].filter(([full, x]) => shown.has(full) && x.stage && HIDE_STAGES.has(x.stage)).map(([full]) => full).sort();
 
-  const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS, stages);
+  const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS, extras);
   if (repos.length === MAX_REPOS) console.warn(`syncing the ${MAX_REPOS} most recently pushed public repos`);
   if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
   const ts = now.toISOString();

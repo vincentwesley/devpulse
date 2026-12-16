@@ -1,14 +1,18 @@
 import type { Env } from "./env";
-import { COMMITS_KEPT, COMMITS_PER_REPO, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, REPO_PAGE } from "./config";
-import { hubGaps, mapCalendar, mapRepos, siteUrl, type CalendarResp, type GqlRepo, type ReposResp } from "./lib/github-parse";
-import { TIMEOUT_MS } from "./lib/http";
-import { JobError, noteExpiry } from "./lib/jobs";
+import { COMMITS_KEPT, COMMITS_PER_REPO, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX, NOTES_TIMEOUT_MS, REPO_PAGE } from "./config";
+import { HIDE_STAGES, hubGaps, mapCalendar, mapRepos, noteCandidates, parseStage, siteUrl, STAGES, type CalendarResp, type GqlRepo, type ReposResp, type Stage, type StageInfo } from "./lib/github-parse";
+import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
 
 export const API = "https://api.github.com";
 export const ghHeaders = (env: Env) => ({ Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "devpulse" });
 
-export async function gql<T>(env: Env, query: string, variables: object): Promise<T> {
-  const r = await fetch(`${API}/graphql`, { method: "POST", headers: ghHeaders(env), body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(TIMEOUT_MS) });
+export async function gql<T>(env: Env, query: string, variables: object, timeoutMs = GQL_TIMEOUT_MS): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch(`${API}/graphql`, { method: "POST", headers: ghHeaders(env), body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) { // name the failure in the log: our timeout vs. a network error
+    throw new JobError("http", (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? `graphql timeout ${timeoutMs / 1000}s` : "graphql network error");
+  }
   if (!r.ok) throw new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`);
   noteExpiry(r);
   const j = (await r.json()) as T & { errors?: { type?: string }[] };
@@ -22,9 +26,36 @@ id nameWithOwner name isPrivate isArchived updatedAt description homepageUrl ${T
 primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
 object(expression:"HEAD:.devpulse.json"){...on Blob{text}} readme:object(expression:"HEAD:README.md"){...on Blob{text}}
-notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{text}}
 defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate url author{name user{login}}}}}}}
 }}}}`;
+// Progress notes for up to NOTES_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in).
+const NOTES_PATH = "HEAD:docs/next-session.md";
+export function notesQuery(names: string[]): { query: string; variables: Record<string, string> } {
+  const variables: Record<string, string> = {};
+  const vars: string[] = [], fields: string[] = [];
+  names.forEach((full, i) => {
+    const [owner, name] = full.split("/");
+    variables[`o${i}`] = owner; variables[`n${i}`] = name;
+    vars.push(`$o${i}:String!,$n${i}:String!`);
+    fields.push(`r${i}:repository(owner:$o${i},name:$n${i}){object(expression:"${NOTES_PATH}"){...on Blob{text}}}`);
+  });
+  return { query: `query(${vars.join(",")}){${fields.join(" ")}}`, variables };
+}
+type NotesResp = { data?: Record<string, { object?: { text?: string | null } | null } | null> };
+
+/** Stage per repo from its notes. Throws on any failure: the caller keeps the stored stages instead. */
+export async function fetchStages(env: Env, names: string[]): Promise<Map<string, StageInfo>> {
+  const out = new Map<string, StageInfo>();
+  if (!names.length) return out;
+  const { query, variables } = notesQuery(names);
+  const data = (await gql<NotesResp>(env, query, variables, NOTES_TIMEOUT_MS)).data;
+  if (!data) throw new JobError("parse", "graphql notes: no data");
+  names.forEach((full, i) => out.set(full, parseStage(data[`r${i}`]?.object?.text)));
+  return out;
+}
+
+const isStage = (v: unknown): v is Stage => typeof v === "string" && (STAGES as readonly string[]).includes(v);
+
 // Change check: same ordering and fields the fingerprint needs, none of the heavy ones (languages, README, history).
 const CHECK_REPOS = 100; // ponytail: fingerprint covers the 100 most recently pushed repos; the hourly full sync is the safety net for the rest
 const CHECK_QUERY = `query{viewer{repositories(first:${CHECK_REPOS},ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){nodes{id nameWithOwner pushedAt updatedAt isPrivate isArchived defaultBranchRef{target{...on Commit{statusCheckRollup{state}}}}}}}}`;
@@ -67,19 +98,39 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   let after: string | null = null, more = false;
   for (let i = 0; i < MAX_REPO_PAGES; i++) {
     const conn: NonNullable<NonNullable<ReposResp["data"]>["viewer"]>["repositories"] | undefined = (await gql<ReposResp>(env, REPOS_QUERY, { after, n: REPO_PAGE })).data?.viewer?.repositories;
-    if (!conn) throw new Error("graphql repositories: no data");
+    if (!conn) throw new JobError("parse", "graphql repositories: no data");
     nodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n));
     more = conn.pageInfo.hasNextPage;
     if (!more) break;
     after = conn.pageInfo.endCursor;
   }
-  const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS);
+  // Wipe guard input and the fallback stages, in one read.
+  const prev = (await db.prepare("SELECT repo, repo_id, stage, stage_updated FROM projects").all<{ repo: string; repo_id: string | null; stage: string | null; stage_updated: string | null }>()).results;
+
+  // (2) stages from each public repo's progress notes, in their own call. A failure here never fails the sync:
+  // those repos keep the stage stored last time, and repos remembered as Scrapped stay hidden.
+  const candidates = noteCandidates(nodes, Infinity);
+  const wanted = candidates.slice(0, NOTES_MAX);
+  let fresh = new Map<string, StageInfo>();
+  try { fresh = await fetchStages(env, wanted); } catch (e) { console.warn(`progress notes sync failed: ${errCode(e)} (${errDetail(e)}), keeping stored stages`); }
+  const stages = new Map<string, StageInfo>(prev.map((p) => [p.repo, { stage: isStage(p.stage) ? p.stage : null, updated: p.stage_updated }]));
+  const stale = candidates.some((full) => !fresh.has(full)); // notes call failed, or more candidates than NOTES_MAX
+  if (stale) {
+    const row = await db.prepare("SELECT value FROM meta WHERE key='scrapped'").first<{ value: string }>();
+    let remembered: unknown = [];
+    try { remembered = JSON.parse(row?.value ?? "[]"); } catch { /* unreadable list: nothing remembered */ }
+    if (Array.isArray(remembered)) for (const full of remembered) if (typeof full === "string") stages.set(full, { stage: "Scrapped", updated: null });
+  }
+  for (const [full, s] of fresh) stages.set(full, s);
+  const shown = new Set(candidates);
+  const scrapped = [...stages].filter(([full, s]) => shown.has(full) && s.stage && HIDE_STAGES.has(s.stage)).map(([full]) => full).sort();
+
+  const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS, stages);
   if (repos.length === MAX_REPOS) console.warn(`syncing the ${MAX_REPOS} most recently pushed public repos`);
   if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
 
   // Wipe guard: an empty or less-than-half result while rows exist is a bad response, never a mass delete.
-  const prev = (await db.prepare("SELECT repo, repo_id FROM projects").all<{ repo: string; repo_id: string | null }>()).results;
   if (prev.length && repos.length * 2 < prev.length) throw new JobError("parse", `sync returned ${repos.length} of ${prev.length} repos, refusing to delete`);
   // Rename: same permanent id under a new name. Re-key every table in this batch (OR IGNORE: a PK clash leaves the old row for orphan cleanup).
   const idToRepo = new Map(prev.flatMap((p) => (p.repo_id ? [[p.repo_id, p.repo] as const] : [])));
@@ -113,6 +164,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).
     db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(hubGaps(repos))),
+    // Public repos whose notes say Scrapped: they have no projects row, so this is how they stay hidden when a notes call fails.
+    db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(scrapped)),
     // Truncated list = incomplete private totals: keep the previous ones.
     ...(more ? [] : [
       db.prepare("DELETE FROM totals_private"),
@@ -122,7 +175,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ]),
   ]);
 
-  // (2) heatmap: daily at 00 UTC or when empty
+  // (3) heatmap: daily at 00 UTC or when empty
   const empty = !(await db.prepare("SELECT COUNT(*) AS n FROM commits_daily").first<{ n: number }>())?.n;
   if ((now.getUTCHours() === 0 && now.getUTCMinutes() === 0) || empty) {
     try {

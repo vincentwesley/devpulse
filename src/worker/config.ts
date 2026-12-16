@@ -1,7 +1,12 @@
 // Server limits and windows.
 export const MAX_REPOS = 100; // public repos kept per sync (one D1 batch, so no extra queries); subrequest budget is proven in tests/unit/budget.test.ts
 export const REPO_PAGE = 50; // GraphQL page size
-export const MAX_REPO_PAGES = 3; // so a sync is <= 3 GraphQL calls
+export const MAX_REPO_PAGES = 3; // so a sync is <= 3 GraphQL calls for the repo list
+// Progress notes (docs/next-session.md) are read in their own GraphQL call, after the repo list: adding them to the list
+// query made it too slow for GitHub (every sync failed with "http" on 16 Dec 2026). One call, so a sync is <= 3 + 1.
+export const NOTES_MAX = 50; // public repos whose notes one call reads (most recently pushed first); the rest keep their stored stage
+export const GQL_TIMEOUT_MS = 20_000; // GraphQL calls (wall time only; a cron's CPU limit is unaffected by waiting)
+export const NOTES_TIMEOUT_MS = 25_000;
 export const MAX_SITES = 30; // uptime / PSI targets per slot
 export const MAX_STATUS_ORIGINS = 8; // statuspage fetches per hourly slot
 // A site that was up and now fails is checked once more before it counts as down (one blip is not an outage).

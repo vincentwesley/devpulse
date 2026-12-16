@@ -86,6 +86,7 @@ const stubGql = (pages: unknown[][] = [nodes]) => {
     const body = JSON.parse(init.body as string);
     calls.push(body);
     if (body.query.includes("contributionCalendar")) return ok(calendar);
+    if (body.query.includes("repository(owner:")) return ok({ data: {} }); // progress notes: none
     const i = body.variables.after ? Number(body.variables.after) : 0;
     return ok({ data: { viewer: { repositories: { pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) }, nodes: pages[i] } } } });
   });
@@ -101,11 +102,11 @@ describe("syncGithub", () => {
     expect(calls).toEqual([]);
   });
 
-  it("one GraphQL call + heatmap call writes projects, languages, commits, private aggregates", async () => {
+  it("one repo-list call + notes call + heatmap call writes projects, languages, commits, private aggregates", async () => {
     const calls = stubGql();
     const { db, log } = fakeDb();
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(2); // repos + heatmap (table empty)
+    expect(calls.length).toBe(3); // repos + progress notes + heatmap (table empty)
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).map((q) => q.args[0])).toEqual(["o/metalens", "o/bare"]);
     const ins = log.find((q) => q.sql.startsWith("INSERT INTO projects"))!;
     expect(ins.args[4]).toBe('["https://www.githubstatus.com"]'); // deps
@@ -166,7 +167,7 @@ describe("syncGithub", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(3);
+    expect(calls.length).toBe(3 + 1); // 3 pages + one progress-notes call
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(MAX_REPOS);
     // 150 eligible public repos fetched, 100 kept, list cut after 3 pages: counts only, no names
     const cap = log.find((q) => q.sql.includes("'repo_cap'"))!;

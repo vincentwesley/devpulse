@@ -16,9 +16,9 @@ const run = (env: Env, name: string, fn: () => Promise<void>) =>
 // tests/unit/budget.test.ts walks a whole week of slots and proves the cap.
 //   00:30 UTC daily  -> LOC: 1 private-repo list + <= CODEFREQ_MAX code_frequency calls (uptime and the change check skipped this once a day)
 //   Mon 01:00 UTC    -> PSI: <= MAX_SITES calls (rest of the work skipped this once a week)
-//   hourly           -> uptime (<= MAX_SITES) + GitHub full sync (<= 3 GraphQL + 1 heatmap) + posts (1) + statuspages (<= MAX_STATUS_ORIGINS); 00:00 prunes
+//   hourly           -> uptime (<= MAX_SITES + UPTIME_RECHECK_HOURLY) + GitHub full sync (<= 3 GraphQL + 1 heatmap) + posts (1) + statuspages (<= MAX_STATUS_ORIGINS); 00:00 prunes
 //   (every hourly and :15/:30/:45 slot then runs uptime + retryLoc after the GitHub step; retryLoc adds <= LOC_RETRY_MAX fetches)
-//   other :15/:30/:45 -> uptime + GitHub change check (1 GraphQL; a full sync only if the fingerprint moved: <= 1 + 3 + 1)
+//   other :15/:30/:45 -> uptime (<= MAX_SITES + UPTIME_RECHECK_MAX) + GitHub change check (1 GraphQL; a full sync only if the fingerprint moved: <= 1 + 3 + 1)
 // Every slot ends with the alert check and token-expiry persist (D1 only, no subrequests besides the email binding).
 export async function runScheduled(event: ScheduledController, env: Env): Promise<void> {
   const d = new Date(event.scheduledTime);

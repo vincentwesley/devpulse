@@ -4,6 +4,10 @@ export const REPO_PAGE = 50; // GraphQL page size
 export const MAX_REPO_PAGES = 3; // so a sync is <= 3 GraphQL calls
 export const MAX_SITES = 30; // uptime / PSI targets per slot
 export const MAX_STATUS_ORIGINS = 8; // statuspage fetches per hourly slot
+// A site that was up and now fails is checked once more before it counts as down (one blip is not an outage).
+export const UPTIME_RECHECK_MAX = 3; // re-checks per 15-min slot
+export const UPTIME_RECHECK_HOURLY = 1; // hourly slots carry the full sync and statuspages, so less headroom (tests/unit/budget.test.ts)
+export const UPTIME_RECHECK_DELAY_MS = 3_000;
 export const CODEFREQ_MAX = 45; // repos per daily LOC slot (1 list call + 45 stats calls)
 export const LOC_RETRY_MAX = 4; // code_frequency fetches (incl. the private list call) per hourly/15-min retry; leaves >= 3 spare per slot
 export const LOC_RETRY_GAP_S = 600; // min seconds between two attempts at the same repo

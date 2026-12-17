@@ -3,7 +3,7 @@
 ## Status
 - Status: In review
 - Updated: 2026-12-17
-- This session: `npx wrangler deploy` now builds first (`build` command in `wrangler.jsonc`), branch claude/build-on-deploy. A fresh checkout (no `dist/`, which isn't in git) used to fail with "The directory specified by the assets.directory field ... does not exist"; that is very likely why Cloudflare's Workers Builds check is red on every branch. Earlier (17 Dec): design polish #21; (16 Dec) sync fix #19.
+- This session: `npx wrangler deploy` now builds first (`build` command in `wrangler.jsonc`), branch claude/build-on-deploy. A fresh checkout (no `dist/`, which isn't in git) used to fail with "The directory specified by the assets.directory field ... does not exist"; Cloudflare's Workers Builds check is still red on this branch too, so the cause is something else in the dashboard build settings (the check shows no log here; only Vin can open it). Earlier (17 Dec): design polish #21; (16 Dec) sync fix #19.
 - Next step: Vin decides on Cloudflare Git builds (keep off, recommended: deploys stay by hand after migrations), then merges this PR. Next deploy is just `git pull`, `npm ci`, `npx wrangler deploy`.
 - Waiting on Vin: the Git builds choice; email alerts (Email Routing + ALERT_TO); token renewal; optional PORTFOLIO_RSS_URL; PRs #8 to #12 are already in master via #14 and can be closed.
 

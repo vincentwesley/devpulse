@@ -210,6 +210,11 @@ test("deep link /p/<name> cold load opens the pane; unknown name is a friendly p
   await expect(page.locator("#pp h1")).toHaveText("Project not found");
   await expect(page.locator("#pp")).toContainText("No project named “Nope”.");
   await expect(page).toHaveTitle("Not found · DevPulse");
+  await expect(page.locator(".pp-try a")).toHaveCount(4); // real projects to try instead, never invented ones
+  await page.locator(".pp-try a", { hasText: "Gamma" }).click();
+  await expect(page).toHaveURL(/\/p\/Gamma$/);
+  await page.goBack();
+  await expect(page.locator("#pp h1")).toHaveText("Project not found");
   await page.getByRole("link", { name: "← All projects" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".proj")).toHaveCount(4);

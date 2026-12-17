@@ -31,7 +31,7 @@ export function freqChart(p: Project) {
     .attr("y", mid).attr("height", (d) => y(d.del));
   const step = Math.max(1, Math.ceil(data.length / 5));
   svg.selectAll("text.ax").data(data.map((d, i) => ({ d, i })).filter((o) => o.i % step === 0)).join("text").attr("class", "hub-ax")
-    .attr("x", (o) => x(o.i) + bd.width / 2).attr("y", h - 6).attr("text-anchor", "middle").text((o) => wkLabel(o.d.week));
+    .attr("x", (o) => (o.i === 0 ? x(0) : x(o.i) + bd.width / 2)).attr("y", h - 6).attr("text-anchor", (o) => (o.i === 0 ? "start" : "middle")).text((o) => wkLabel(o.d.week)); // first label starts at the edge, so it isn't cut off
   const node = svg.node() as unknown as SVGSVGElement;
   const show = (i: number) => {
     const d = data[i];

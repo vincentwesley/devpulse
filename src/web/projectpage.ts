@@ -60,11 +60,30 @@ function pageEl(p: Project, d: NonNullable<typeof D>) {
   return root;
 }
 
+/** Up to four real projects for the not-found page: names that share the typed text first, then the order /api/projects gives. */
+function suggest(name: string): Project[] {
+  const q = name.trim().toLowerCase();
+  const near = q ? ps.filter((p) => p.name.toLowerCase().includes(q) || q.includes(p.name.toLowerCase())) : [];
+  return [...new Set([...near, ...ps])].slice(0, 4);
+}
+
 function notFound(name: string) {
   const root = el("div", "", "pp");
   const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : "couldn't load";
   add(root, back(),
     el("h1", projState === "ok" ? "Project not found" : "Project unavailable", "dt-title", { tabindex: "-1" }), el("p", msg, "hub-desc"));
+  const tries = projState === "ok" ? suggest(name) : [];
+  if (tries.length) {
+    const list = el("ul", "", "pp-try");
+    for (const p of tries) {
+      const li = el("li");
+      add(li, navLink(p.name, toProjectPath(p.name), "hs-btn hub-btn hub-btn--alt"));
+      add(list, li);
+    }
+    const box = el("div", "", "pp-tries");
+    add(box, el("h2", "Try One of These", "micro"), list);
+    add(root, box);
+  }
   return root;
 }
 

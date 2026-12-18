@@ -33,6 +33,10 @@ describe("parsers", () => {
     expect(isHidden("vincentwesley/DueReminder")).toBe(true);
     expect(isHidden("paddyfield")).toBe(true);
     expect(isHidden("o/Synthwave-Drive")).toBe(true);
+    expect(isHidden("vincentwesley/sg-rail")).toBe(true); // scrapped 2026-12-12
+    expect(isHidden("o/Access-Ease")).toBe(true);
+    expect(isHidden("gfx-kit")).toBe(true);
+    expect(isHidden("o/sg-rail-2")).toBe(false);
     expect(isHidden("o/devpulse")).toBe(false);
     expect(isHidden("o/duereminder-v2")).toBe(false);
     expect(isHidden(undefined)).toBe(false);

@@ -12,7 +12,7 @@
 .act__more[hidden] { display: none; }
 @media (min-width: 640px) {
   .act-day { grid-template-columns: 6rem minmax(0, 1fr); }
-  .act__day { padding-top: 13px; }
+  .act__day { padding-top: var(--s1); line-height: 44px; } /* same box as the first commit row, so the date sits on its line */
   .act li { grid-template-columns: 7rem minmax(0, 1fr) auto auto; grid-template-areas: "repo msg sha meta"; }
   .act__meta { justify-self: auto; }
 }

@@ -151,15 +151,23 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   add(head, el("p", `Overall: ${STATE_TEXT[rs]}`, "sr-only"));
 
   const dl = el("dl", "", "dt-stats");
-  const row = (k: string, v: string) => { const g = el("div"); add(g, el("dt", k), el("dd", v)); add(dl, g); };
-  if (p.stage) row("Stage", `${p.stage}${p.stageUpdated ? ` · notes ${p.stageUpdated}` : ""}`);
+  // Parts are joined with " · "; a date never breaks across lines (the line may break between parts instead).
+  const row = (k: string, ...parts: (string | Node)[]) => {
+    const dd = el("dd");
+    parts.forEach((v, i) => add(dd, ...(i ? [" · ", v] : [v])));
+    const g = el("div");
+    add(g, el("dt", k), dd);
+    add(dl, g);
+  };
+  const day = (d: string, before = "", after = "") => { const s = el("span"); add(s, before, el("span", d, "dt-nobr"), after); return s; };
+  if (p.stage) row("Stage", ...(p.stageUpdated ? [p.stage, day(p.stageUpdated, "notes ")] : [p.stage]));
   row("Stars", p.stars.toLocaleString("en"));
   row("Forks", p.forks.toLocaleString("en"));
   if (p.license) row("License", p.license);
   if (p.commitCount != null) row("Commits", p.commitCount.toLocaleString("en"));
   if (p.loc != null && p.loc > 0) row("Lines changed (est.)", p.loc.toLocaleString("en"));
-  if (p.createdAt) row("Created", `${fmtDate(p.createdAt)} → now`);
-  if (p.release) row("Release", `${p.release.tag}${p.release.at ? ` · ${fmtDate(p.release.at)}` : ""}`);
+  if (p.createdAt) row("Created", day(fmtDate(p.createdAt), "", " → now"));
+  if (p.release) row("Release", ...(p.release.at ? [p.release.tag, day(fmtDate(p.release.at))] : [p.release.tag]));
   add(root, dl);
 
   if (p.readme) {

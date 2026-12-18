@@ -87,14 +87,28 @@ describe("mapRepos with stages", () => {
     expect(priv.repos).toBe(1); // private repos are counted whatever their notes say: their notes are never read
     expect(JSON.stringify({ pub, priv })).not.toMatch(/lichenvpn|SECRET/);
   });
+  it("lists projects whose notes are older than their newest default-branch commit", () => {
+    const at = (ts: string) => ({ repo: "o/x", sha: ts, message: "m", author: "a", ts, url: "" });
+    const pub = [
+      { name: "fresh", stage: "Shipped", stage_updated: "2026-12-01", commits: [at("2026-12-10T05:00:00Z")] },
+      { name: "edge", stage: "Shipped", stage_updated: "2026-12-01", commits: [at("2026-12-15T23:59:00Z")] }, // exactly 14 days: not stale
+      { name: "stale", stage: "Building", stage_updated: "2026-11-01", commits: [at("2026-11-02T00:00:00Z"), at("2026-12-17T03:00:00Z")] },
+      { name: "nostage", stage: null, stage_updated: null, commits: [at("2026-12-17T03:00:00Z")] },
+      { name: "nocommits", stage: "Next", stage_updated: "2026-01-01", commits: [] },
+      { name: "baddate", stage: "Next", stage_updated: "2026-01-01", commits: [at("not a date")] },
+    ].map((r) => ({ description: "d", showcase: { featured: false, tagline: null, image: null, links: [] }, ...r })) as unknown as Parameters<typeof hubGaps>[0];
+    expect(hubGaps(pub).staleStage).toEqual(["stale"]);
+    expect(hubGaps(pub, 60).staleStage).toEqual([]);
+  });
   it("lists public projects with no blurb or no stage", () => {
     const { pub } = map([
       node("a", { description: null, notesText: notes("Next") }),
       node("b", { description: null, object: { text: JSON.stringify({ showcase: { tagline: "B tagline" } }) } }),
       node("c", { notesText: notes("Shipped") }),
     ]);
-    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"] });
-    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"] });
+    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
+    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
+    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [] }); // row written before staleStage existed
     expect(hubGapsOf("not json")).toBeNull();
     expect(hubGapsOf(null)).toBeNull();
   });
@@ -158,7 +172,7 @@ describe("sync -> D1 -> API", () => {
     const ps = await get(env, "/api/projects");
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["hub", "Building", "2026-12-13"], ["site", null, null]]);
     const health = await get(env, "/api/health");
-    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"] });
+    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [] });
 
     // Every table, every column: no private name and no line other than the stage word / date.
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);

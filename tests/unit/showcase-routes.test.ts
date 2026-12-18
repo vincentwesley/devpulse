@@ -63,11 +63,23 @@ describe("/p and /img", () => {
     const up = await handleApi(new Request("http://x/img/alpha"), env([{ name: "alpha", repo: "o/alpha", cover_path: "c.png" }]));
     expect([up.status, up.headers.get("Content-Type")]).toEqual([404, "image/svg+xml; charset=utf-8"]);
   });
-  it("/img is exempt from the rate limiter", async () => {
+  it("/img counts against the rate limiter only on an edge-cache miss", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const e = { ...env([]), RL: { limit } } as unknown as Env;
-    expect((await handleApi(new Request("http://x/img/alpha"), e)).status).toBe(404);
-    expect((await handleApi(new Request("http://x/api/health"), e)).status).toBe(429);
+    // No edge cache (as in unit tests): every /img request is a miss, so the limiter applies.
+    expect((await handleApi(new Request("http://x/img/alpha"), e)).status).toBe(429);
     expect(limit).toHaveBeenCalledTimes(1);
+    // A cached cover is served without spending a token.
+    const cached = new Response("png", { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
+    const match = vi.fn(async (k: Request) => (new URL(k.url).pathname === "/img/alpha" ? cached.clone() : undefined));
+    vi.stubGlobal("caches", { default: { match, put: vi.fn() } });
+    const hit = await handleApi(new Request("http://x/img/alpha?v=1"), e);
+    expect([hit.status, await hit.text()]).toEqual([200, "png"]);
+    expect(limit).toHaveBeenCalledTimes(1);
+    expect((await handleApi(new Request("http://x/img/zzz"), e)).status).toBe(429);
+    expect(limit).toHaveBeenCalledTimes(2);
+    // With tokens left, a miss goes through to the route as before.
+    limit.mockImplementation(async () => ({ success: true }));
+    expect((await handleApi(new Request("http://x/img/zzz"), e)).status).toBe(404);
   });
 });

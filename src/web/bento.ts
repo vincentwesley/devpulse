@@ -112,7 +112,9 @@ function pulse(ps: Project[], open: Set<string>) {
   const n = pulseCounts(ps, open);
   const sum = el("p", `${n.ok} ok · ${n.attn} need attention${n.wip ? ` · ${n.wip} in progress` : ""}`, "pulse__sum");
   const ul = el("ul", "", "pulse__grid", { "aria-label": "Repository status" });
-  const readout = el("p", "Hover or focus a square for details.", "tile-readout", { "aria-live": "polite" });
+  // A tap opens the project straight away, so touch screens get the words for what a tap does.
+  const hint = matchMedia("(hover: hover)").matches ? "Hover or focus a square for details." : "Tap a square to open its project.";
+  const readout = el("p", hint, "tile-readout", { "aria-live": "polite" });
   const cells = ps.map((p, i) => {
     const s = pulseState(p, open);
     const b = el("button", "", "pulse__cell", { type: "button", "data-s": s, tabindex: i ? "-1" : "0", "aria-label": `${p.name}: ${LABEL[s].toLowerCase()}` });

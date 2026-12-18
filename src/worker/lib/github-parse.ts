@@ -1,5 +1,5 @@
 // Pure GitHub response parsers (no I/O).
-import { HIDDEN_REPOS } from "../config";
+import { HIDDEN_REPOS, STALE_STAGE_DAYS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
@@ -248,10 +248,24 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity, extras: ExtraMap = ne
 }
 
 const GAP_LIST = 30;
-/** Public projects missing a blurb (GitHub description or showcase tagline) or a stage (notes `## Status` block). Names are public repos only. */
-export function hubGaps(pub: PubRepo[]): { noBlurb: string[]; noStage: string[] } {
+export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[] }
+/** Newest default-branch commit date (YYYY-MM-DD) among the commits the sync read, or null. */
+const lastCommitDay = (r: PubRepo): string | null => {
+  const ts = r.commits.map((c) => c.ts).filter((t) => !Number.isNaN(Date.parse(t))).sort().pop();
+  return ts ? new Date(ts).toISOString().slice(0, 10) : null;
+};
+/**
+ * Public projects whose hub entry is thin or out of date, as a to-do list for the next session in that repo (public names only):
+ * noBlurb = no GitHub description or showcase tagline; noStage = no `## Status` block in docs/next-session.md;
+ * staleStage = the block's Updated date is more than STALE_STAGE_DAYS older than the newest default-branch commit.
+ */
+export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS): HubGaps {
   const names = (f: (r: PubRepo) => boolean) => pub.filter(f).map((r) => r.name).sort().slice(0, GAP_LIST);
-  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage) };
+  const stale = (r: PubRepo) => {
+    const last = lastCommitDay(r);
+    return !!(r.stage && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
+  };
+  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale) };
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

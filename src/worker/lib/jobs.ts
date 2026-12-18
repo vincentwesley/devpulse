@@ -79,13 +79,13 @@ export function repoCap(raw: string | null | undefined): { shown: number; eligib
   }
 }
 
-/** meta 'gaps' JSON -> { noBlurb, noStage } public repo names, or null before the first sync. */
-export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[] } | null {
+/** meta 'gaps' JSON -> { noBlurb, noStage, staleStage } public repo names, or null before the first sync. staleStage is [] in rows written before it existed. */
+export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[]; staleStage: string[] } | null {
   try {
-    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown } | null;
+    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown; staleStage?: unknown } | null;
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
     const [a, b] = [list(j?.noBlurb), list(j?.noStage)];
-    return a && b ? { noBlurb: a, noStage: b } : null;
+    return a && b ? { noBlurb: a, noStage: b, staleStage: list(j?.staleStage) ?? [] } : null;
   } catch {
     return null;
   }

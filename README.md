@@ -16,6 +16,8 @@ npm run typecheck && npm test && npm run build
 ## Deploy
 **Migrate remote BEFORE deploy**: `npm run db:migrate:remote`, then `npx wrangler deploy`. New code reads columns/tables that only exist after the migration (e.g. 0005 showcase columns, 0008 stage columns); deploying first breaks `/api/projects`.
 
+`npx wrangler deploy` runs `npm run build` first (the `build` command in `wrangler.jsonc`), so `dist/` is always fresh; there's no separate build step to remember. Deploys are by hand: if Cloudflare's Git builds are connected to this repo, a push to `master` would deploy on its own, before any migration, so keep them off (Workers & Pages > devpulse > Settings > Builds).
+
 ## Secrets and network calls
 Worker secrets (never committed; see `.dev.vars.example`):
 - `GITHUB_TOKEN`: fine-grained token, **All repositories** (needed for private aggregates), read-only: Metadata, Contents, Commit statuses, Actions (Contents feeds `.devpulse.json`/README, Commit statuses feeds `ci_state`; there is no "Checks" permission). The site shows a banner when the token is within 14 days of expiry (read from the `GitHub-Authentication-Token-Expiration` response header). Public repos are listed by name; with access to private repos they contribute **aggregates only** (language bytes, commit and line counts), never a name, URL or message.

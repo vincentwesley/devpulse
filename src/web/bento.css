@@ -113,8 +113,8 @@
 .tot { display: grid; gap: var(--s2); margin: 0; }
 .tot__row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s2); padding-bottom: var(--s2); border-bottom: var(--rule); }
 .tot__row dt { font: 400 var(--fs-meta)/1.4 var(--font-data); color: var(--fg-muted); }
-.tot__v { margin: 0; font: 400 1.25rem/1.3 var(--font-data); font-variant-numeric: tabular-nums; color: var(--fg); overflow-wrap: anywhere; }
-.tot__v--txt { flex-basis: 100%; font-size: var(--fs-meta); }
+.tot__v { margin: 0 0 0 auto; text-align: right; font: 400 1.25rem/1.3 var(--font-data); font-variant-numeric: tabular-nums; color: var(--fg); overflow-wrap: anywhere; }
+.tot__v--txt { flex-basis: 100%; margin-left: 0; text-align: left; font-size: var(--fs-meta); } /* a value pushed onto its own line by a long label stays in the right-hand column */
 .tot__v--txt a { position: relative; overflow-wrap: anywhere; }
 .tot__v--txt a::after { content: ""; position: absolute; inset: -12px -4px; } /* 44px hit area, same look */
 .tot__sub { color: var(--fg-muted); }

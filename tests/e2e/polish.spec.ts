@@ -84,7 +84,21 @@ test("pulse lists attention repos by name (max 3, then +N)", async ({ page }) =>
   await page.unroute("**/api/*");
   await open(page, "/", { projects: bad });
   await expect(page.locator("#tile-pulse .pulse__chip")).toHaveCount(3);
-  await expect(page.locator("#tile-pulse .pulse__more")).toHaveText("+1");
+  const more = page.locator("#tile-pulse .pulse__more");
+  await expect(more).toHaveText("+1 more");
+  await more.click(); // same as the header pill: Failing filter, then the ledger
+  await expect(page.getByRole("button", { name: /^Failing/ })).toHaveAttribute("aria-pressed", "true");
+  expect(page.url()).toContain("status=failing");
+});
+
+test("phone ledger: a row with no CI badge keeps its date under the name", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const ps = (projects as Record<string, unknown>[]).map((p) => (p.name === "Gamma" ? { ...p, pushedAt: "2026-10-01T00:00:00Z" } : p));
+  await open(page, "/", { projects: ps });
+  const x = async (name: string, cell: string) => (await page.locator(".proj", { hasText: name }).locator(cell).boundingBox())!.x;
+  const nameX = await x("Gamma", ".lg-name");
+  expect(Math.abs((await x("Alpha", ".c-ci")) - nameX)).toBeLessThan(2); // badge row: badge first
+  expect(Math.abs((await x("Gamma", ".c-push")) - nameX)).toBeLessThan(2); // no badge: the date takes its place
 });
 
 test("mobile: Pulse comes before Featured; the placeholder cover is capped", async ({ page }) => {

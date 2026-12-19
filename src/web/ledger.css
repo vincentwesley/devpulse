@@ -106,7 +106,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 /* ledger narrower than the full table: drop language, then phone cards (sort select replaces the headers) */
 @container (max-width: 760px) { .c-lang, .c-up .lg-pct { display: none; } }
 @container (max-width: 600px) {
-  .lg-search { flex: 1 1 9rem; max-width: none; }
+  .lg-search { flex: 1 1 100%; max-width: none; } /* own row: the placeholder isn't cut off beside the sort select */
   .lg-sortsel { display: flex; }
   .lg-q, .lg-lang, .lg-chip, .lg-clear { min-height: 44px; }
   .lg-table, .lg-table tbody { display: block; }
@@ -120,6 +120,9 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
   .c-ci { grid-area: 2 / 2; }
   .c-push { grid-area: 2 / 3; }
   .c-up { grid-area: 2 / 4; }
+  /* no CI badge: pull the date and uptime left, so they line up under the name (no empty column gap) */
+  .c-ci.is-empty ~ .c-push { grid-column: 2; }
+  .c-ci.is-empty ~ .c-up { grid-column: 3 / 5; }
   .c-up .up-bar { display: none; }
   .c-up .lg-pct { display: inline; }
   .lg-tag { display: none; }

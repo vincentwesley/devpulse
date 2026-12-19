@@ -67,8 +67,10 @@
 .pulse__attn li { padding-block: 12px; } /* room for the chip hit area */
 .pulse__chip { position: relative; display: inline-block; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
 .pulse__chip::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
-.pulse__more { color: var(--fg-muted); }
-@media (hover: hover) { .pulse__chip:hover { color: var(--accent); } }
+.pulse__more { position: relative; padding: 2px var(--s2); font: inherit; color: var(--fg-muted); background: transparent; border: 1px dashed var(--border-strong); border-radius: 0; cursor: pointer; white-space: nowrap; }
+.pulse__more::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
+.pulse__more:focus-visible { outline: var(--ring); outline-offset: 2px; }
+@media (hover: hover) { .pulse__chip:hover, .pulse__more:hover { color: var(--accent); } .pulse__more:hover { border-color: var(--accent); } }
 .pulse__cell:focus-visible { outline: var(--ring); outline-offset: -2px; }
 @media (hover: hover) { .pulse__cell:hover .pulse__pix { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: no-preference) { .pulse__pix { transition: transform 0.2s var(--fx-ease); } }

@@ -43,13 +43,17 @@ async function dispatch(req: Request, env: Env, pathname: string): Promise<Respo
 export async function handleApi(req: Request, env: Env): Promise<Response> {
   const { pathname, origin } = new URL(req.url);
   try {
-    // /img/* is exempt: name-validated, 2 MB cap, cached 24h at the edge and in the browser/SW; a page of covers must not trip 60/10s.
-    const rl = pathname.startsWith("/img/") ? null : await limited(req, env);
+    // /img/* counts against the limiter only on an edge-cache miss: covers are cached 24h, so a page of them stays well under
+    // 60/10s, while a script asking for many made-up names (each a D1 read, and a GitHub fetch for real ones) is still slowed down.
+    const isImg = pathname.startsWith("/img/");
+    const rl = isImg ? null : await limited(req, env);
     if (rl) return rl;
     const cache = typeof caches === "undefined" || req.method !== "GET" || !isCached(pathname) ? undefined : (caches as unknown as { default: Cache }).default;
     const key = new Request(new URL(pathname, origin));
     const hit = await cache?.match(key);
     if (hit) return hit;
+    const imgRl = isImg ? await limited(req, env) : null;
+    if (imgRl) return imgRl;
     const res = await dispatch(req, env, pathname);
     if (cache && res.headers.get("Cache-Control")?.startsWith("public")) await cache.put(key, res.clone());
     return res;

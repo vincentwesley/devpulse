@@ -4,6 +4,8 @@ import { relTime } from "./hubutil";
 let onAttn: () => void = () => {};
 /** main.ts wires the verdict pill to the ledger's Failing filter (keeps this module free of DOM-heavy imports). */
 export const setAttnHandler = (f: () => void) => { onAttn = f; };
+/** Same action as the verdict pill: Failing filter + jump to the ledger (used by the Pulse tile's "+N more"). */
+export const showAttention = () => onAttn();
 
 export interface Verdict { level: "ok" | "attn" | "none"; attention: number; ok: number; names: string[]; text: string }
 

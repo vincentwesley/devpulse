@@ -32,6 +32,23 @@ test("390: ledger rows are compact two-liners >= 44px", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("375: the search box gets its own row, so its placeholder isn't cut off", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await open(page);
+  const bar = await box(page.locator(".lg-bar"));
+  const q = page.locator("#hub-q");
+  const search = await box(q);
+  expect(search.width).toBeGreaterThan(bar.width - 2);
+  const sort = await box(page.locator(".lg-sortsel"));
+  expect(sort.y).toBeGreaterThan(search.y + search.height - 1); // sort sits below, not beside
+  expect(await q.evaluate((i: HTMLInputElement) => {
+    const c = document.createElement("canvas").getContext("2d")!;
+    const st = getComputedStyle(i);
+    c.font = `${st.fontSize} ${st.fontFamily}`;
+    return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight);
+  })).toBe(true);
+});
+
 test("390: commit links are >= 44px", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await open(page);

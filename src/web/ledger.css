@@ -106,7 +106,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 /* ledger narrower than the full table: drop language, then phone cards (sort select replaces the headers) */
 @container (max-width: 760px) { .c-lang, .c-up .lg-pct { display: none; } }
 @container (max-width: 600px) {
-  .lg-search { flex: 1 1 9rem; max-width: none; }
+  .lg-search { flex: 1 1 100%; max-width: none; } /* own row: the placeholder isn't cut off beside the sort select */
   .lg-sortsel { display: flex; }
   .lg-q, .lg-lang, .lg-chip, .lg-clear { min-height: 44px; }
   .lg-table, .lg-table tbody { display: block; }

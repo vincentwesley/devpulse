@@ -4,6 +4,20 @@ Public, read-only dashboard for the health of vincentwesley's deployed projects:
 
 Live: https://devpulse.vwesley.workers.dev
 
+## Screens
+
+![DevPulse demo: the hub, filtering the project list, opening a project and finding another with the command palette](docs/screens/readme/demo.gif)
+
+| Hub, desktop | Project, desktop |
+|---|---|
+| ![The hub at 1280 px: featured project, pulse, totals, languages and contributions](docs/screens/readme/hub-1280-dark.png) | ![The project list with a project open in the side pane](docs/screens/readme/project-1280-dark.png) |
+
+| Hub, phone | Project page, phone |
+|---|---|
+| <img src="docs/screens/readme/hub-375-dark.png" alt="The hub on a 375 px phone" width="300"> | <img src="docs/screens/readme/project-375-dark.png" alt="A project page on a 375 px phone" width="300"> |
+
+Sample data: these pictures use the test fixtures (`tests/e2e/fixtures/`), not the live site, so the projects and numbers are made up.
+
 ## Run
 ```
 npm ci

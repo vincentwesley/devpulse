@@ -160,3 +160,9 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 .pp-tries .micro { margin: 0; }
 .pp-try { display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .pp-try a { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Windows high contrast (forced colors) would blank these: they are drawn with background colours. Each one has a text
+   twin (percentages, uptime figures, language names), so they keep their own colours as a picture of the same data. */
+@media (forced-colors: active) {
+  .up-bar, .st__bars, .lang__bar, .lang__sw, .lg-dot, .ft__dot { forced-color-adjust: none; }
+}

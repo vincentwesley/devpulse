@@ -1,4 +1,4 @@
-import { add, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
+import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
 import { commitsFor, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, navigate, navLink, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { markSelected, showTopic, toggleTopic, topicNow } from "./projects";
@@ -10,6 +10,10 @@ const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activ
 let ps: Project[] = [];
 let commits: Commit[] = [];
 let projState: "loading" | Res<unknown>["state"] = "loading";
+let projBusy = false; // the last /api/projects answer was 429
+let retry: (() => unknown) | null = null;
+/** main.ts hands over its refresh, so "Project unavailable" can offer Retry like the hub's sections. */
+export const setRetry = (f: () => unknown) => { retry = f; };
 let status: Status | null = null;
 let shown: string | null = null; // name rendered into #pp (full page), "" while loading; so background refreshes don't redraw under the reader
 let pageKey = "";
@@ -31,6 +35,7 @@ document.body.appendChild(live);
 
 export function setProjects(res: Res<Project[]>, cs: Commit[]) {
   projState = res.state;
+  projBusy = res.state === "error" && !!res.busy;
   if (res.state === "ok") { ps = res.data; commits = cs; }
   renderRoute();
 }
@@ -69,9 +74,15 @@ function suggest(name: string): Project[] {
 
 function notFound(name: string) {
   const root = el("div", "", "pp");
-  const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : "couldn't load";
+  const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : projBusy ? BUSY : "couldn't load";
   add(root, back(),
     el("h1", projState === "ok" ? "Project not found" : "Project unavailable", "dt-title", { tabindex: "-1" }), el("p", msg, "hub-desc"));
+  if (projState === "error" && retry) {
+    const b = el("button", "Retry", "hs-btn retry", { type: "button" });
+    const again = retry;
+    b.addEventListener("click", () => { b.disabled = true; root.setAttribute("aria-busy", "true"); void Promise.resolve(again()).finally(() => { b.disabled = false; root.removeAttribute("aria-busy"); }); });
+    add(root, b);
+  }
   const tries = projState === "ok" ? suggest(name) : [];
   if (tries.length) {
     const list = el("ul", "", "pp-try");
@@ -132,7 +143,9 @@ function paintPage(name: string, p: Project | undefined) {
   const root = pp();
   document.body.dataset.view = "project";
   root.hidden = false;
-  if (shown === name && p) {
+  // Already showing this project: redraw only when it changed, never under the reader. (pageKey "" means the page
+  // showed "unavailable" or "not found"; a project that has loaded since takes the full path below.)
+  if (shown === name && p && pageKey !== "") {
     const key = keyOf(p);
     if (key === pageKey || root.contains(document.activeElement)) return;
     pageKey = key;

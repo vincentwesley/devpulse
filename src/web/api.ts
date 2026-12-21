@@ -1,6 +1,6 @@
 import { isHttps } from "../worker/lib/github-parse";
 
-export type Res<T> = { state: "ok"; data: T } | { state: "empty" } | { state: "error" };
+export type Res<T> = { state: "ok"; data: T } | { state: "empty" } | { state: "error"; busy?: boolean }; // busy: the API answered 429
 
 export interface Project {
   repo: string; name: string; url: string | null; up: boolean | null; uptime30d: number | null; latencyMs: number[];
@@ -37,6 +37,9 @@ export interface Incident { name: string; start: string; end: string | null; sta
 export interface Status { sites: SiteStatus[]; incidents: Incident[] }
 export interface Commit { repo: string; sha: string; message: string; author: string; ts: string; url: string }
 export const NODATA = "no data yet";
+export const BUSY = "busy right now, try again in a moment";
+/** The message for a failed load: a 429 says to wait, anything else says it couldn't load. */
+export const errText = (r: Res<unknown>) => (r.state === "error" && r.busy ? BUSY : "couldn't load");
 export const COLLECTING = "collecting data — updates daily"; // code frequency: the LOC job runs daily at 00:30 UTC
 /** ISO timestamp -> YYYY-MM-DD. */
 export const fmtDate = (s: string) => s.slice(0, 10);
@@ -46,7 +49,7 @@ export interface Heat { days: { date: string; count: number }[] }
 async function get<T>(path: string, isEmpty: (d: T) => boolean): Promise<Res<T>> {
   try {
     const r = await fetch(path);
-    if (!r.ok) return { state: "error" };
+    if (!r.ok) return r.status === 429 ? { state: "error", busy: true } : { state: "error" };
     const data = (await r.json()) as T;
     return data == null || isEmpty(data) ? { state: "empty" } : { state: "ok", data };
   } catch {
@@ -88,6 +91,6 @@ export function show<T>(sectionId: string, res: Res<T>, build: (d: T) => HTMLEle
     b.classList.add("body");
     add(sec, b);
   } else {
-    add(sec, el("p", res.state === "empty" ? NODATA : "couldn't load", `empty${res.state === "error" ? " empty--err" : ""}`, { role: "status" }));
+    add(sec, el("p", res.state === "empty" ? NODATA : errText(res), `empty${res.state === "error" ? " empty--err" : ""}`, { role: "status" }));
   }
 }

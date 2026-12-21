@@ -7,7 +7,7 @@ import { renderContrib, renderFeatured, renderLangs, renderPulse, renderTotals }
 import { icon } from "./icons";
 import { renderPosts } from "./posts";
 import { renderProjects, showFailing } from "./projects";
-import { renderRoute, setProjects, setStatus } from "./projectpage";
+import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
 import { settle, updatedAgo } from "./ui";
@@ -62,6 +62,7 @@ const last: { commits: Res<Commit[]>; heat: Res<Heat>; langs: Res<Languages>; po
 let lastFast = 0, lastSlow = 0;
 
 const retry = () => refresh(true);
+setRetry(retry);
 const done = <T>(id: string, p: Promise<T>, render: (r: T) => void) =>
   p.then(render).catch(() => {}).finally(() => settle(id, retry));
 

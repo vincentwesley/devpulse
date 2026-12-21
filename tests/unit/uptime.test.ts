@@ -128,8 +128,9 @@ describe("GET /api/projects", () => {
         { repo: "a/one", name: "One", url: "https://one.test", deps: '["https://d.test"]', ci_state: "SUCCESS", topics: '["vgc"]', description: "d", language: "TypeScript", stars: 3, forks: 1, pushed_at: "2026-10-01T00:00:00Z", release_tag: "v1", release_at: "2026-10-02T00:00:00Z", license: "MIT", commit_count: 9, loc: 1234 },
         { repo: "a/two", name: "Two", url: "https://two.test", deps: null },
       ],
-      languages: [{ repo: "a/one", lang: "TypeScript", bytes: 3, color: "#3178c6" }, { repo: "a/one", lang: "CSS", bytes: 1, color: null }],
-      code_freq: [{ repo: "a/one", week: 1700000000, added: 5, removed: 2 }],
+      // One row per repo with its list as JSON text, as the grouped queries return them (real SQL: projects-route.test.ts).
+      languages: [{ repo: "a/one", j: '[["CSS",1,null],["TypeScript",3,"#3178c6"]]' }],
+      code_freq: [{ repo: "a/one", j: "[[1700000000,5,2]]" }],
       uptime_summary: [{ project: "a/one", up: 1, uptime30d: 66.7, latency_json: "[100,200,150]" }],
       lighthouse: [{ project: "a/one", week: "2026-W40", performance: 90, accessibility: 100, best_practices: 95, seo: 99 }],
       api_status: [{ url: "https://d.test", name: "D", indicator: "none" }],

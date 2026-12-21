@@ -21,6 +21,8 @@ const ciOf = (repo: string, s: string | null) =>
   };
 const latencyOf = (j: string): number[] => { try { const a = JSON.parse(j); return Array.isArray(a) ? a.filter((x) => typeof x === "number") : []; } catch { return []; } };
 const linksOf = (t: string | null): { label: string; url: string }[] => { try { const a = JSON.parse(t ?? "[]"); return Array.isArray(a) ? a.filter((x) => typeof x?.label === "string" && typeof x?.url === "string") : []; } catch { return []; } };
+/** A json_group_array of json_array rows -> those rows; anything else -> []. */
+const tuples = (j: string | undefined): unknown[][] => { try { const a = JSON.parse(j ?? "[]"); return Array.isArray(a) ? a.filter(Array.isArray) : []; } catch { return []; } };
 const topicsOf = (t: string | null): string[] => { try { const a = JSON.parse(t ?? "[]"); return Array.isArray(a) ? a.filter((x) => typeof x === "string") : []; } catch { return []; } };
 
 /** 8-hex FNV-1a: a cache-busting tag, not security. */
@@ -36,13 +38,14 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
   const [lh, api, langs, freq, upt] = (await db.batch([
     db.prepare("SELECT l.* FROM lighthouse l WHERE l.week = (SELECT MAX(week) FROM lighthouse WHERE project = l.project)"),
     db.prepare("SELECT url, name, indicator FROM api_status"),
-    db.prepare("SELECT repo, lang, bytes, color FROM languages"),
-    db.prepare("SELECT repo, week, \"add\" AS added, \"del\" AS removed FROM code_freq ORDER BY week"),
+    // One row per repo, its list as JSON text: about a third of the bytes and objects of one row per entry (CPU check, docs/next-session.md).
+    db.prepare("SELECT repo, json_group_array(json_array(lang, bytes, color)) AS j FROM languages GROUP BY repo"),
+    db.prepare("SELECT repo, json_group_array(json_array(week, \"add\", \"del\")) AS j FROM code_freq GROUP BY repo"), // order not guaranteed: sorted below
     db.prepare("SELECT project, up, uptime30d, latency_json FROM uptime_summary"), // maintained by the uptime cron; no checks scan here
   ])) as Rows<any>[];
   const by = <T extends object>(r: Rows<T>, k: keyof T) => new Map(r.results.map((x) => [x[k], x]));
-  const group = <T extends { repo: string }>(r: Rows<T>) => r.results.reduce((m, x) => m.set(x.repo, [...(m.get(x.repo) ?? []), x]), new Map<string, T[]>());
-  const lhBy = by(lh, "project"), apiBy = by(api, "url"), langBy = group<{ repo: string; lang: string; bytes: number; color: string | null }>(langs), freqBy = group<{ repo: string; week: number; added: number; removed: number }>(freq);
+  const lists = (r: Rows<{ repo: string; j: string }>) => new Map(r.results.map((x) => [x.repo, x.j]));
+  const lhBy = by(lh, "project"), apiBy = by(api, "url"), langBy = lists(langs), freqBy = lists(freq);
   const uptBy = by(upt, "project");
   const body = projects.map((p) => {
     const site = !!p.url;
@@ -62,8 +65,8 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
       license: p.license, commitCount: p.commit_count, loc: p.loc,
       tagline: p.tagline ?? null, featured: !!p.featured, cover: p.cover_path ? `/img/${p.name}?v=${tag(p.cover_path + "|" + (p.pushed_at ?? ""))}` : null, readme: p.readme_excerpt ?? null, links: linksOf(p.links_json),
       stage: p.stage ?? null, stageUpdated: p.stage ? p.stage_updated ?? null : null,
-      languages: withPct((langBy.get(p.repo) ?? []).map(({ lang, bytes, color }) => ({ lang, bytes, color }))),
-      codeFreq: (freqBy.get(p.repo) ?? []).map((f) => ({ week: f.week, add: f.added, del: f.removed })), // public repos only: private repos have no rows here
+      languages: withPct(tuples(langBy.get(p.repo)).map(([lang, bytes, color]) => ({ lang: String(lang), bytes: Number(bytes), color: color === null ? null : String(color) }))),
+      codeFreq: tuples(freqBy.get(p.repo)).map(([week, add, del]) => ({ week: Number(week), add: Number(add), del: Number(del) })).sort((a, b) => a.week - b.week), // public repos only: private repos have no rows here
     };
   });
   return json(body, 200, 300);

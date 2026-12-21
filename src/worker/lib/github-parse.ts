@@ -39,29 +39,48 @@ const STAGE_WORDS: [RegExp, Stage][] = [
 ];
 const NOTES_SCAN = 6 * 1024; // the block sits at the top; never scan a whole long file
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})\b/;
+// "18 Dec 2026" / "18 December 2026": one session wrote the date this way (tiny-gpt-lab, 18 Dec 2026).
+const DMY_RE = /^(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(\d{4})\b/i;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+// A Status line that opens with no stage word but says the work waits on a merge or review is "In review"
+// ("MVP built, waiting on Vin to merge the draft PR", tiny-gpt-lab, 18 Dec 2026).
+const REVIEW_RE = /\b(?:waiting|wait)\s+(?:on|for)\s+\S+\s+to\s+(?:merge|review)\b|\bawaiting\s+(?:a\s+)?(?:review|merge)\b/i;
 
-/** `## Status` block -> { stage, updated }. Only a known stage word and a real YYYY-MM-DD date are kept; every other line
- *  (what changed, next step, what waits on Vin) is ignored and never stored. Missing or unknown -> nulls (no placeholder). */
+/** "YYYY-MM-DD" or "D Mon YYYY" at the start of an `Updated:` value -> ISO date, real calendar dates only (no 2026-02-30). */
+function parseUpdated(val: string): string | null {
+  const d = DATE_RE.exec(val), dmy = d ? null : DMY_RE.exec(val);
+  const iso = d ? `${d[1]}-${d[2]}-${d[3]}`
+    : dmy ? `${dmy[3]}-${String(MONTHS.indexOf(dmy[2].toLowerCase()) + 1).padStart(2, "0")}-${dmy[1].padStart(2, "0")}` : "";
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return iso && !Number.isNaN(t) && new Date(t).toISOString().startsWith(iso) ? iso : null;
+}
+
+const stageOf = (val: string): Stage | null => STAGE_WORDS.find(([re]) => re.test(val))?.[1] ?? (REVIEW_RE.test(val) ? "In review" : null);
+
+/** `## Status` block -> { stage, updated }. Only a known stage word and a real date are kept; every other line
+ *  (what changed, next step, what waits on Vin) is ignored and never stored. Missing or unknown -> nulls (no placeholder).
+ *  A merge can leave two Status blocks in one file (both sides kept, as on mosspdf's IFC branch, 17 Dec 2026): the block
+ *  with a stage and the latest Updated date wins, the first one on a tie. */
 export function parseStage(md: string | null | undefined): { stage: Stage | null; updated: string | null } {
-  const out: { stage: Stage | null; updated: string | null } = { stage: null, updated: null };
-  if (!md) return out;
-  let inBlock = false;
+  if (!md) return { stage: null, updated: null };
+  const blocks: { stage: Stage | null; updated: string | null }[] = [];
+  let cur: { stage: Stage | null; updated: string | null } | null = null;
   for (const raw of md.slice(0, NOTES_SCAN).split(/\r?\n/)) {
     const line = raw.trim();
-    if (/^#{1,6}\s/.test(line)) { if (inBlock) break; inBlock = /^#{1,6}\s+status\s*:?\s*$/i.test(line); continue; }
-    if (!inBlock) continue;
+    if (/^#{1,6}\s/.test(line)) { cur = /^#{1,6}\s+status\s*:?\s*$/i.test(line) ? { stage: null, updated: null } : null; if (cur) blocks.push(cur); continue; }
+    if (!cur) continue;
     const m = /^(?:[-*+]\s+)?(?:\*\*|__)?(status|updated)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*)$/i.exec(line);
     if (!m) continue;
     const [key, val] = [m[1].toLowerCase(), m[2].replace(/[*_`]/g, "").trim()];
-    if (key === "status" && !out.stage) {
-      out.stage = STAGE_WORDS.find(([re]) => re.test(val))?.[1] ?? null;
-    } else if (key === "updated" && !out.updated) {
-      const d = DATE_RE.exec(val);
-      const iso = d ? `${d[1]}-${d[2]}-${d[3]}` : "", t = Date.parse(`${iso}T00:00:00Z`);
-      if (d && !Number.isNaN(t) && new Date(t).toISOString().startsWith(iso)) out.updated = iso; // real calendar dates only (no 2026-02-30)
-    }
+    if (key === "status" && !cur.stage) cur.stage = stageOf(val);
+    else if (key === "updated" && !cur.updated) cur.updated = parseUpdated(val);
   }
-  return out;
+  let best = blocks[0] ?? { stage: null, updated: null };
+  for (const b of blocks.slice(1)) {
+    if (!b.stage) continue;
+    if (!best.stage || (b.updated ?? "") > (best.updated ?? "")) best = b;
+  }
+  return { stage: best.stage, updated: best.updated };
 }
 
 /** Public, eligible; newest push first, capped at `max`. */

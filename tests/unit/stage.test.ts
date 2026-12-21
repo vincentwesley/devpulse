@@ -48,9 +48,42 @@ describe("parseStage", () => {
     expect(parseStage(notes("Building", "soon")).updated).toBeNull();
     expect(parseStage(notes("Building", "2026-12-13 (evening)")).updated).toBe("2026-12-13");
   });
-  it("only reads the first block and stops at the next heading", () => {
+  it("only reads Status blocks and stops each one at the next heading", () => {
     expect(parseStage("## Status\n- Updated: 2026-10-01\n## Later\n- Status: Shipped\n")).toEqual({ stage: null, updated: "2026-10-01" });
     expect(parseStage(`${"x\n".repeat(4000)}## Status\n- Status: Shipped\n`).stage).toBeNull(); // past the scan window
+  });
+});
+
+// Formats found on real branches of Vin's public repos (audit 2026-12-21, docs/HUB-COVERAGE.md); shapes kept, wording shortened.
+describe("parseStage on real formats", () => {
+  it("two Status blocks left by a merge (mosspdf IFC branch): the newest block wins, whichever comes first", () => {
+    const newerFirst = "# MossPDF\n\n## Status\n- Status: In review\n- Updated: 2026-12-17\n- This session: IFC\n\nContinue work on MossPDF.\n\n## Status\n- Status: In review\n- Updated: 2026-12-14\n- This session: v3.1\n\n## Before anything\n";
+    expect(parseStage(newerFirst)).toEqual({ stage: "In review", updated: "2026-12-17" });
+    const newerSecond = "## Status\n- Status: In review\n- Updated: 2026-12-14\n\n## Status\n- Status: Shipped\n- Updated: 2026-12-17\n";
+    expect(parseStage(newerSecond)).toEqual({ stage: "Shipped", updated: "2026-12-17" });
+    const tie = "## Status\n- Status: Building\n- Updated: 2026-12-14\n## Status\n- Status: Shipped\n- Updated: 2026-12-14\n";
+    expect(parseStage(tie).stage).toBe("Building"); // same date: the first block stays
+    const undatedFirst = "## Status\n- Status: Building\n## Status\n- Status: Paused\n- Updated: 2026-12-01\n";
+    expect(parseStage(undatedFirst)).toEqual({ stage: "Paused", updated: "2026-12-01" }); // a dated block beats an undated one
+    const emptyFirst = "## Status\n- This session: nothing\n## Status\n- Status: Shipped\n- Updated: 2026-12-02\n";
+    expect(parseStage(emptyFirst)).toEqual({ stage: "Shipped", updated: "2026-12-02" }); // a block with no stage never wins over one with
+    const stagelessSecond = "## Status\n- Status: Building\n- Updated: 2026-12-01\n## Status\n- Updated: 2026-12-20\n";
+    expect(parseStage(stagelessSecond)).toEqual({ stage: "Building", updated: "2026-12-01" }); // stage and date always come from one block
+  });
+  it("a day-month-year date (tiny-gpt-lab MVP branch: \"Updated: 18 Dec 2026\")", () => {
+    expect(parseStage("## Status\n- Status: Building\n- Updated: 18 Dec 2026\n").updated).toBe("2026-12-18");
+    expect(parseStage("## Status\n- Updated: 3 December 2026 (late)\n").updated).toBe("2026-12-03");
+    expect(parseStage("## Status\n- Updated: 31 Feb 2026\n").updated).toBeNull(); // not a real date
+    expect(parseStage("## Status\n- Updated: 18 Smarch 2026\n").updated).toBeNull();
+  });
+  it("a Status line that opens with no stage word but waits on a merge (tiny-gpt-lab MVP branch) is In review", () => {
+    expect(parseStage("## Status\n- Status: MVP built, waiting on Vin to merge the draft PR and connect Cloudflare Pages\n").stage).toBe("In review");
+    expect(parseStage("## Status\n- Status: v2 ready, awaiting review\n").stage).toBe("In review");
+    expect(parseStage("## Status\n- Status: Paused, waiting on Vin to merge the fix\n").stage).toBe("Paused"); // the opening word still wins
+    expect(parseStage("## Status\n- Status: MVP built\n").stage).toBeNull(); // no review wording, no guess
+  });
+  it("notes at docs/prompts/next-session.md (MetaLensVGC) parse like any other", () => {
+    expect(parseStage("## Status\n- Status: Shipped\n- Updated: 2026-12-19\n- Next step: none. Only fix real bugs.\n\n## Handover: v1.20.0 (2026-12-12, in review)\n")).toEqual({ stage: "Shipped", updated: "2026-12-19" });
   });
 });
 
@@ -131,11 +164,17 @@ describe("repo files query", () => {
     expect(query).toContain('r1:repository(owner:$o1,name:$n1){nt:object(expression:"HEAD:docs/next-session.md"){...on Blob{text}}}');
     expect(query.match(/\.devpulse\.json/g)).toHaveLength(1);
   });
+  it("asks the second notes path with its size, so a big file's text can be dropped", () => {
+    const { query } = blobsQuery([{ full: "o/metalens", files: ["np"] }]);
+    expect(query).toContain('np:object(expression:"HEAD:docs/prompts/next-session.md"){...on Blob{byteSize text}}');
+    expect(query).not.toContain("HEAD:docs/next-session.md");
+  });
   it("fetches a file only when the repo list showed it exists within its size limit", () => {
     const n = node("hub");
-    expect(wantedFiles(n)).toEqual([]);
+    expect(wantedFiles(n)).toEqual(["np"]); // no docs/next-session.md: try docs/prompts/next-session.md instead
+    expect(wantedFiles({ ...n, notes: null })).toEqual(["np"]);
     expect(wantedFiles({ ...n, object: { byteSize: 100 }, readme: { byteSize: 5_000 }, notes: { byteSize: 900 } })).toEqual(["dp", "rm", "nt"]);
-    expect(wantedFiles({ ...n, object: { byteSize: 9_000 }, readme: { byteSize: 40_000 }, notes: { byteSize: 40_000 } })).toEqual([]);
+    expect(wantedFiles({ ...n, object: { byteSize: 9_000 }, readme: { byteSize: 40_000 }, notes: { byteSize: 40_000 } })).toEqual([]); // too big, not swapped for the other path
     expect(wantedFiles({ ...n, object: null, readme: null, notes: { byteSize: 0 } })).toEqual(["nt"]);
   });
 });
@@ -167,7 +206,8 @@ describe("sync -> D1 -> API", () => {
     const list = queries.find((q) => q.includes("viewer"))!;
     expect(list).not.toMatch(/\btext\b/); // the repo list only asks for file sizes, never file text
     const filesCall = queries.find((q) => q.includes("repository(owner:"))!;
-    expect(filesCall.match(/repository\(/g)).toHaveLength(1); // only hub has a file to read; site has none; the private repo is never asked for
+    expect(filesCall.match(/repository\(/g)).toHaveLength(2); // hub's notes, and site's second notes path (it has no docs/next-session.md); the private repo is never asked for
+    expect(filesCall.match(/docs\/prompts\/next-session\.md/g)).toHaveLength(1);
 
     const ps = await get(env, "/api/projects");
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["hub", "Building", "2026-12-13"], ["site", null, null]]);
@@ -214,5 +254,23 @@ describe("sync -> D1 -> API", () => {
     world.nodes = world.nodes.map((n) => (n.name === "old" ? node("old", { notesText: notes("Building") }) : n));
     await syncGithub(env, new Date("2026-12-16T02:00:01Z"));
     expect(await names(env)).toEqual(["fresh", "hub", "old", "site"]);
+  });
+
+  it("reads docs/prompts/next-session.md when a repo has no docs/next-session.md, and drops it when it is too big", async () => {
+    stub(); world.notesStatus = 200; queries.length = 0;
+    const { db } = sqliteDb();
+    const env = { DB: db, GITHUB_TOKEN: "t", GITHUB_OWNER: "o" } as unknown as Env;
+    const alt = (text: string, byteSize?: number) => ({ notesAlt: { text, ...(byteSize === undefined ? {} : { byteSize }) } }) as Partial<Node>;
+    world.nodes = [
+      node("metalens", alt(notes("Shipped", "2026-12-19"))),
+      node("both", { notesText: notes("Building"), ...alt(notes("Shipped")) }), // docs/next-session.md wins; the other path is never asked
+      node("huge", alt(notes("Shipped"), 40_000)),
+      node("gone", alt(notes("Scrapped"))),
+    ];
+    await syncGithub(env, new Date("2026-12-21T00:00:01Z"));
+    const ps = await get(env, "/api/projects");
+    expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["both", "Building", "2026-12-13"], ["huge", null, null], ["metalens", "Shipped", "2026-12-19"]]);
+    const filesCall = queries.find((q) => q.includes("repository(owner:"))!;
+    expect(filesCall.match(/docs\/prompts\/next-session\.md/g)).toHaveLength(3); // metalens, huge, gone; not both
   });
 });

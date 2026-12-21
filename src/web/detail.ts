@@ -130,6 +130,8 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
     add(d, el(`h${o.lvl + 1}` as "h2", title, "micro dt-h"), ...kids);
     return d;
   };
+  /** A short section: on the full page at tablet width it shares a row with the next short one. */
+  const half = (d: HTMLElement) => { d.classList.add("dt-sec--half"); return d; };
 
   if (o.onClose) {
     const b = el("button", "", "hs-btn hub-btn dt-close", { type: "button", "aria-label": `Close ${p.name} details` });
@@ -169,6 +171,13 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   if (p.createdAt) row("Created", day(fmtDate(p.createdAt), "", " → now"));
   if (p.release) row("Release", ...(p.release.at ? [p.release.tag, day(fmtDate(p.release.at))] : [p.release.tag]));
   add(root, dl);
+
+  // Links sit with the summary: someone landing from a shared link looks for them first.
+  if (p.links?.length) {
+    const ul = el("ul", "", "list");
+    for (const l of p.links) { const li = el("li"); add(li, link(l.label, l.url)); add(ul, li); }
+    add(root, sec("Links", ul));
+  }
 
   if (p.readme) {
     const box = el("div", "", "pp-read");
@@ -215,18 +224,12 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   if (p.lighthouse) {
     const ul = el("ul", "", "hub-langs");
     for (const [k, label] of LH) add(ul, el("li", `${label} ${p.lighthouse[k] as number} ${grade(p.lighthouse[k] as number)}`));
-    add(root, sec("Lighthouse", ul, el("p", `Week ${p.lighthouse.week}`, "muted")));
+    add(root, half(sec("Lighthouse", ul, el("p", `Week ${p.lighthouse.week}`, "muted"))));
   }
   if (p.deps?.length) {
     const ul = el("ul", "", "hub-langs");
     for (const x of p.deps) { const li = el("li"); add(li, link(`${x.name}: ${x.indicator}`, x.url)); add(ul, li); }
-    add(root, sec("Dependencies", ul));
-  }
-
-  if (p.links?.length) {
-    const ul = el("ul", "", "list");
-    for (const l of p.links) { const li = el("li"); add(li, link(l.label, l.url)); add(ul, li); }
-    add(root, sec("Links", ul));
+    add(root, half(sec("Dependencies", ul)));
   }
 
   if (p.topics?.length) {
@@ -242,11 +245,11 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
       add(ul, li);
       return b;
     });
-    add(root, sec("Topics", ul));
+    add(root, half(sec("Topics", ul)));
   }
 
   const n = encodeURIComponent(p.name);
-  add(root, sec("Status badge", copyRow("badge", `![status](${location.origin}/badge/${n}.svg)`)),
-    sec("Project card", copyRow("card", `![card](${location.origin}/card/${n}.svg)`)));
+  add(root, half(sec("Status badge", copyRow("badge", `![status](${location.origin}/badge/${n}.svg)`))),
+    half(sec("Project card", copyRow("card", `![card](${location.origin}/card/${n}.svg)`))));
   return root;
 }

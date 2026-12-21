@@ -149,3 +149,65 @@ test("1280: project links have a 44px hit area", async ({ page }) => {
   const a = page.locator("a.lg-name").first();
   expect((await a.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
 });
+
+const clsOf = (page: Page) => page.evaluate(() => new Promise<number>((res) => {
+  let s = 0;
+  new PerformanceObserver((l) => { for (const e of l.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!e.hadRecentInput) s += e.value; })
+    .observe({ type: "layout-shift", buffered: true });
+  setTimeout(() => res(s), 300);
+}));
+
+for (const w of [375, 768, 1024]) {
+  test(`${w}: a direct /p/<name> load doesn't shift the page (credits stay below, the list waits beside the pane)`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.route("**/api/*", async (r) => {
+      await new Promise((s) => setTimeout(s, 150)); // data lands after the first paint, like on a real network
+      const name = new URL(r.request().url()).pathname.split("/").pop()!;
+      return r.fulfill({ json: bodies[name] ?? [] });
+    });
+    await page.goto("/p/Alpha");
+    await expect(page.locator(".dt-title:visible")).toHaveText("Alpha");
+    await page.waitForTimeout(500);
+    expect(await clsOf(page)).toBeLessThan(0.01);
+  });
+}
+
+for (const w of [600, 768, 1024]) {
+  test(`${w}: the hub doesn't shift when data lands, cover or no cover`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: 900 });
+    await page.route("**/api/*", async (r) => {
+      await new Promise((s) => setTimeout(s, 150));
+      const name = new URL(r.request().url()).pathname.split("/").pop()!;
+      return r.fulfill({ json: bodies[name] ?? [] });
+    });
+    await page.goto("/");
+    await expect(page.locator("body")).toHaveAttribute("data-loaded", "1");
+    await page.waitForTimeout(500);
+    expect(await clsOf(page)).toBeLessThan(0.01);
+  });
+}
+
+test("768: the project page puts short sections two to a row and ends with a way back", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1000 });
+  await open(page, "/p/Alpha");
+  const halves = page.locator("#pp .dt-sec--half");
+  expect(await halves.count()).toBeGreaterThanOrEqual(2);
+  const [a, b] = [await halves.nth(0).boundingBox(), await halves.nth(1).boundingBox()];
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(2); // side by side
+  expect(b!.x).toBeGreaterThan(a!.x + 100);
+  const readme = await page.locator("#pp .pp-read").boundingBox();
+  expect(readme!.width).toBeGreaterThan(600); // long sections keep the full width
+  const chart = await page.locator("#pp .hub-chart").boundingBox();
+  expect(chart!.width).toBeLessThanOrEqual(32 * 16 + 1); // axis text doesn't grow past its size at 32rem
+  await page.getByRole("link", { name: "← Back to all projects" }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("375: the project page stays one column", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, "/p/Alpha");
+  const halves = page.locator("#pp .dt-sec--half");
+  const [a, b] = [await halves.nth(0).boundingBox(), await halves.nth(1).boundingBox()];
+  expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});

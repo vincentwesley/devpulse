@@ -61,7 +61,9 @@ const detailOpts = (lvl: 1 | 3) => ({
 const back = () => navLink("← All projects", "/", "hs-btn hub-btn hub-btn--alt pp-back");
 function pageEl(p: Project, d: NonNullable<typeof D>) {
   const root = el("div", "", "pp");
-  add(root, back(), d.buildDetail(p, detailOpts(1)));
+  // A second way back at the end, so a long page on a phone doesn't need a scroll to the top.
+  const end = navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end");
+  add(root, back(), d.buildDetail(p, detailOpts(1)), end);
   return root;
 }
 
@@ -110,6 +112,7 @@ function closePane() {
   paneName = null;
   paneKey = "";
   pane().hidden = true;
+  pane().removeAttribute("aria-busy");
   pane().replaceChildren();
   markSelected(null);
 }
@@ -121,15 +124,28 @@ function resetPage() {
 
 /** Desktop: fill the sticky pane. */
 function paintPane(name: string, p: Project | undefined) {
-  if (!p) return closePane(); // still loading
-  const d = needDetail();
-  if (!d) return;
-  const key = keyOf(p), box = pane();
+  const box = pane();
+  if (!p && projState !== "loading") return closePane(); // loaded and gone (the caller shows the not-found page)
+  // Still loading: open the pane with a placeholder now, so a direct /p/<name> load lays the list out beside it from
+  // the first frame instead of shifting it when the data lands.
+  if (!p || !needDetail()) {
+    if (paneName === name) return;
+    paneName = name;
+    paneKey = "";
+    const k = el("div", "", "skel body", { "aria-hidden": "true" });
+    add(k, el("i"), el("i"), el("i"));
+    box.replaceChildren(k);
+    box.setAttribute("aria-busy", "true");
+    box.hidden = false;
+    return;
+  }
+  const key = keyOf(p);
   if (paneName === name && (key === paneKey || box.contains(document.activeElement))) return;
-  const fresh = paneName !== name;
+  const fresh = paneName !== name || paneKey === "";
   paneName = name;
   paneKey = key;
-  box.replaceChildren(d.buildDetail(p, detailOpts(3)));
+  box.removeAttribute("aria-busy");
+  box.replaceChildren(D!.buildDetail(p, detailOpts(3)));
   box.hidden = false;
   if (!fresh) return;
   box.scrollTop = 0;

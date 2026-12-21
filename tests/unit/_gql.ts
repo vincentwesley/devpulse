@@ -10,6 +10,12 @@ export const listNode = (n: GqlRepo): GqlRepo => {
   return out;
 };
 
+/** A test node's docs/prompts/next-session.md, set as `notesAlt: { text }`; the files call reports its size with the text. */
+const alt = (n: GqlRepo | undefined) => {
+  const b = (n as (GqlRepo & { notesAlt?: { text: string; byteSize?: number } }) | undefined)?.notesAlt;
+  return b ? { byteSize: b.byteSize ?? new TextEncoder().encode(b.text).length, text: b.text } : null;
+};
+
 /** What the separate files call returns: for each aliased repo, the text of the files the query asks for. */
 export const blobsData = (source: GqlRepo[], query: string, variables: Record<string, string>) => {
   const data: Record<string, unknown> = {};
@@ -22,6 +28,7 @@ export const blobsData = (source: GqlRepo[], query: string, variables: Record<st
     if (field.includes("dp:")) r.dp = n?.object ?? null;
     if (field.includes("rm:")) r.rm = n?.readme ?? null;
     if (field.includes("nt:")) r.nt = n?.notes ?? null;
+    if (field.includes("np:")) r.np = alt(n);
     data[`r${i}`] = n ? r : null;
   }
   return { data };

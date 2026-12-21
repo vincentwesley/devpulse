@@ -5,7 +5,7 @@ import { contribTile } from "./heatmap";
 import { totalsTile } from "./hero";
 import { ciFromState, initialOf, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
 import { langsTile } from "./languages";
-import { navigate, navLink } from "./nav";
+import { focusPaneTitle, navigate, navLink } from "./nav";
 import { showAttention } from "./shell";
 import { toProjectPath } from "./urlstate";
 
@@ -123,7 +123,10 @@ function pulse(ps: Project[], open: Set<string>) {
     const say = () => { readout.textContent = pulseReadout(p); };
     b.addEventListener("focus", say);
     b.addEventListener("pointerenter", say);
-    b.addEventListener("click", () => navigate(toProjectPath(p.name)));
+    b.addEventListener("click", (e) => {
+      navigate(toProjectPath(p.name));
+      if (e.detail === 0) focusPaneTitle(b); // keyboard on desktop: into the pane; Esc comes back here
+    });
     const li = el("li");
     add(li, b);
     add(ul, li);

@@ -1,7 +1,7 @@
 ﻿import "./palette.css";
 import { add, el, type Project } from "./api";
 import { rankBy } from "./hubutil";
-import { navigate } from "./nav";
+import { focusPaneTitle, navigate } from "./nav";
 import { statusSummary } from "./shell";
 import { toProjectPath } from "./urlstate";
 
@@ -32,7 +32,7 @@ export const setPaletteProjects = (p: Project[]) => { projects = p; };
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function items(): Item[] {
-  const out: Item[] = projects.map((p) => ({ label: p.name, group: "Project", run: () => navigate(toProjectPath(p.name)) }));
+  const out: Item[] = projects.map((p) => ({ label: p.name, group: "Project", run: () => { navigate(toProjectPath(p.name)); focusPaneTitle(); } }));
   for (const [id, label] of SECTIONS)
     if (document.getElementById(id) && !document.getElementById(id)!.hidden)
       out.push({ label, group: "Section", run: () => { if (document.body.dataset.view) navigate("/"); document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); } });

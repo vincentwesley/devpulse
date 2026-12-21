@@ -3,7 +3,7 @@ import "./ledger.css";
 import { add, el, fmtDate, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
 import { icon } from "./icons";
 import { ciOf, dayClass, fmtPct, openIncidentRepos, plural, relTime, rowState, safeColor, siteFor, sortFilter, STATE_TEXT, type Sort, type StatusFilter } from "./hubutil";
-import { navigate, openDetail, wide } from "./nav";
+import { focusPaneTitle, navigate, openDetail } from "./nav";
 import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
@@ -183,19 +183,11 @@ function build(ps: Project[]) {
   add(table, thead, tbody);
   add(wrap, bar, table);
 
-  // The pane fills asynchronously the first time (the detail chunk loads on demand): focus its title once it exists.
-  const focusPaneTitle = () => {
-    const pane = document.getElementById("detail-pane")!, f = () => pane.querySelector<HTMLElement>(".dt-title")?.focus();
-    if (pane.querySelector(".dt-title")) return f();
-    const mo = new MutationObserver(() => { if (pane.querySelector(".dt-title")) { mo.disconnect(); f(); } });
-    mo.observe(pane, { childList: true, subtree: true });
-    setTimeout(() => mo.disconnect(), 3000);
-  };
   const open = (e: MouseEvent, name: string) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     openDetail(name);
-    if (e.detail === 0 && wide()) focusPaneTitle(); // keyboard: move into the pane
+    if (e.detail === 0) focusPaneTitle(); // keyboard: move into the pane (Esc comes back to this row)
   };
   tbody.addEventListener("click", (e) => {
     const t = e.target as Element;

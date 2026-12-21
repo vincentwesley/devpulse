@@ -96,3 +96,14 @@ test("project page: real commits, 'no commits yet', and the daily-collection hin
   await expect(page.locator("#pp")).toContainText("collecting data — updates daily");
 });
 
+test("375: Esc on a project page goes back to all projects, like the desktop pane", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await open(page);
+  await page.locator(".proj a.lg-name").first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.locator("h1.dt-title")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/p\//);
+  await expect(page.locator(".proj a.lg-name").first()).toBeFocused();
+});

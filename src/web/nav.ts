@@ -19,6 +19,7 @@ export function navLink(text: string, path: string, cls = "", label = "") {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     navigate(path);
+    if (e.detail === 0 && parseProjectPath(path) !== null) focusPaneTitle(a); // keyboard on desktop: into the pane
   });
   return a;
 }
@@ -52,4 +53,30 @@ export function closeDetail() {
     history.replaceState(null, "", `/${location.search}`);
     dispatchEvent(new PopStateEvent("popstate"));
   }
+}
+
+let paneOpener: { el: HTMLElement | null; name: string | null } = { el: null, name: null };
+
+/**
+ * Desktop, after a keyboard open: move focus into the pane's title once it exists (the detail chunk loads on demand the
+ * first time), and remember `from` so Esc can put focus back where the person was. Phones get the full page, which
+ * focuses its own heading.
+ */
+export function focusPaneTitle(from: HTMLElement | null = null) {
+  if (!wide()) return;
+  paneOpener = { el: from, name: parseProjectPath(location.pathname) };
+  const pane = document.getElementById("detail-pane");
+  if (!pane) return;
+  const f = () => pane.querySelector<HTMLElement>(".dt-title")?.focus();
+  if (pane.querySelector(".dt-title")) return f();
+  const mo = new MutationObserver(() => { if (pane.querySelector(".dt-title")) { mo.disconnect(); f(); } });
+  mo.observe(pane, { childList: true, subtree: true });
+  setTimeout(() => mo.disconnect(), 3000);
+}
+
+/** Where Esc should send focus when the pane for `name` closes: the control that opened it, if it is still on screen. */
+export function takePaneOpener(name: string) {
+  const { el: o, name: n } = paneOpener;
+  paneOpener = { el: null, name: null };
+  return o && n === name && o.isConnected && o.getClientRects().length ? o : null;
 }

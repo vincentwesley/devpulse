@@ -134,6 +134,33 @@ test("contrib: weekday columns are >= 44px wide at 390 and read out", async ({ p
   await expect(page.locator("#tile-contrib .ct__wk .tile-readout")).toContainText("Tue: 14 commits");
 });
 
+test("contrib: weekday bars are one tab stop; arrow keys move between days", async ({ page }) => {
+  await open(page);
+  const g = page.locator("#tile-contrib .wk-col");
+  await expect(page.locator("#tile-contrib .ct__wk [tabindex='0']")).toHaveCount(1);
+  await expect(g.first()).not.toHaveAttribute("role", "button"); // nothing to press, so not announced as a button
+  await g.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(g.nth(2)).toBeFocused();
+  await expect(page.locator("#tile-contrib .ct__wk .tile-readout")).toContainText("Tue: 14 commits");
+  await page.keyboard.press("End");
+  await expect(g.nth(6)).toBeFocused();
+  await expect(page.locator("#tile-contrib .ct__wk [tabindex='0']")).toHaveCount(1);
+});
+
+test("pulse (desktop keyboard): Enter moves focus into the pane, Esc brings it back to the square", async ({ page }) => {
+  await open(page);
+  const cells = page.locator("#tile-pulse .pulse__cell");
+  await cells.first().focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.locator("#detail-pane .dt-title")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/p\//);
+  await expect(cells.first()).toBeFocused();
+});
+
 test("contrib: still renders when stats fail (no streaks)", async ({ page }) => {
   await open(page, {}, ["stats"]);
   await expect(page.locator("#tile-contrib .heat rect").first()).toBeVisible();

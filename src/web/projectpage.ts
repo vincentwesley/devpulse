@@ -1,6 +1,6 @@
 import { add, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
 import { commitsFor, openIncidentRepos, siteFor } from "./hubutil";
-import { closeDetail, navigate, navLink, setRouteHandler, wide } from "./nav";
+import { closeDetail, navigate, navLink, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { markSelected, showTopic, toggleTopic, topicNow } from "./projects";
 import { parseProjectPath, parseUrl, toProjectPath } from "./urlstate";
 
@@ -191,11 +191,16 @@ addEventListener("hashchange", renderRoute);
 matchMedia("(min-width: 1024px)").addEventListener("change", renderRoute);
 setRouteHandler(renderRoute);
 
-// Esc closes the pane and puts focus back on its row.
+// Esc closes the pane and puts focus back where it was opened from (its row by default). On phones and tablets the
+// project is a full page; Esc goes back to all projects there too, like the pane, and focus returns to the opener.
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented || paneName === null || document.querySelector("dialog[open]")) return;
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
   if (document.activeElement?.matches("input, select, textarea")) return;
+  if (paneName === null) {
+    if (document.body.dataset.view === "project") closeDetail();
+    return;
+  }
   const name = paneName;
-  [...document.querySelectorAll<HTMLElement>("a.lg-name")].find((a) => a.dataset.vp === name)?.focus();
+  (takePaneOpener(name) ?? [...document.querySelectorAll<HTMLElement>("a.lg-name")].find((a) => a.dataset.vp === name))?.focus();
   closeDetail();
 });

@@ -165,8 +165,11 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
 
-  // Wipe guard: an empty or less-than-half result while rows exist is a bad response, never a mass delete.
-  if (prev.length && repos.length * 2 < prev.length) throw new JobError("parse", `sync returned ${repos.length} of ${prev.length} repos, refusing to delete`);
+  // Wipe guard: an empty or less-than-half answer while rows exist is a bad response, never a mass delete. It counts the public
+  // repos GitHub answered with, before the hub's own hiding (Scrapped notes, archived, devpulse-ignore, HIDDEN_REPOS): those
+  // are deliberate, and counting only the shown ones made every sync fail for good once most projects were hidden at once.
+  const answered = nodes.filter((n) => !n.isPrivate).length;
+  if (prev.length && answered * 2 < prev.length) throw new JobError("parse", `sync returned ${answered} of ${prev.length} repos, refusing to delete`);
   // Rename: same permanent id under a new name. Re-key every table in this batch (OR IGNORE: a PK clash leaves the old row for orphan cleanup).
   const idToRepo = new Map(prev.flatMap((p) => (p.repo_id ? [[p.repo_id, p.repo] as const] : [])));
   const renames = repos.flatMap((r) => { const old = r.repo_id ? idToRepo.get(r.repo_id) : undefined; return old && old !== r.full_name ? [{ old, to: r.full_name, name: r.name }] : []; });

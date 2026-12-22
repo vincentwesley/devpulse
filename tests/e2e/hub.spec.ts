@@ -180,6 +180,7 @@ test("pane: Beta shows a down site; no live site / no commits are friendly", asy
   await expect(pane(page).locator(".dp-status[data-s=attn]")).toContainText("Down");
   await page.locator(".proj", { hasText: "NoSite" }).click();
   await expect(pane(page)).toContainText("No live site");
+  await expect(pane(page).getByText("no live site", { exact: true })).toHaveCount(0); // said once, by the pill
   await page.locator(".proj", { hasText: "Gamma" }).click();
   await expect(pane(page)).toContainText("no commits yet");
   await expect(pane(page)).toContainText("collecting data");

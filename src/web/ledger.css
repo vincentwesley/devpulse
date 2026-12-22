@@ -174,4 +174,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
    twin (percentages, uptime figures, language names), so they keep their own colours as a picture of the same data. */
 @media (forced-colors: active) {
   .up-bar, .st__bars, .lang__bar, .lang__sw, .lg-dot, .ft__dot { forced-color-adjust: none; }
+  /* The chart columns show focus with a stroke, which keeps its own light-blue colour here and fades on a white theme;
+     the system highlight colour shows in every theme ("html" outranks the same rule in bento.css). */
+  html .wk-col:focus-visible .bar, html .hub-chart .wk-col:focus-visible .hit { stroke: Highlight; }
 }

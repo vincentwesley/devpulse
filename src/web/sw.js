@@ -11,19 +11,24 @@ self.addEventListener("activate", (e) =>
   ),
 );
 
+// Tell the page it is looking at a saved copy (it shows a one-line note).
+const saved = (e) => {
+  try { e.waitUntil(self.clients.matchAll().then((cs) => cs.forEach((c) => c.postMessage({ stale: true })))); } catch { /* the note is a nicety: never break the answer */ }
+};
+
 async function networkFirst(e, req, cacheName, key = req) {
   const cache = await caches.open(cacheName);
   try {
     const res = await fetch(req);
     if (res.ok) e.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-    else if (res.status >= 500 || res.status === 429) return (await cache.match(key)) ?? res;
+    else if (res.status >= 500 || res.status === 429) {
+      const hit = await cache.match(key);
+      if (hit) { saved(e); return hit; } // the server is failing: answer from the saved copy and say so
+    }
     return res;
   } catch {
     const hit = await cache.match(key);
-    if (hit) {
-      self.clients.matchAll().then((cs) => cs.forEach((c) => c.postMessage({ stale: true })));
-      return hit;
-    }
+    if (hit) { saved(e); return hit; }
     return Response.error();
   }
 }

@@ -88,4 +88,11 @@ main > section[hidden] { display: none; }
   .lg-sort .icon { display: none; }
   .lg-table tr, .tile, .act li, .st__site { break-inside: avoid; }
   a { color: inherit; text-decoration: none; }
+  /* Desktop with a project open in the pane: print that project, like the phone page, not the hub. */
+  body:has(#detail-pane:not([hidden])) #main > :not(#projects):not(.creator),
+  body:has(#detail-pane:not([hidden])) #projects > .sec-head,
+  body:has(#detail-pane:not([hidden])) #ledger,
+  body:has(#detail-pane:not([hidden])) .dt-close { display: none !important; }
+  body:has(#detail-pane:not([hidden])) .master { display: block; }
+  body:has(#detail-pane:not([hidden])) #detail-pane { display: block !important; position: static; max-height: none; overflow: visible; padding: 0; box-shadow: none; background: none; }
 }

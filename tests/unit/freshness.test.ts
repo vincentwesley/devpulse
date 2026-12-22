@@ -167,6 +167,13 @@ describe("orphan cleanup", () => {
     expect(rows(raw, "SELECT week FROM lighthouse WHERE project='o/live'")).toEqual([{ week: "2999-W01" }]);
     expect(proj("repo_alias", "old_name")).toEqual(["old"]);
   });
+  it("drops heartbeats of jobs the cron no longer runs, keeps every real one", async () => {
+    const { env, raw } = mk();
+    const t = now();
+    raw.exec(`INSERT INTO jobs (job,last_ok) VALUES ('github',${t}),('uptime',${t}),('posts',${t}),('prune',${t}),('loc',${t}),('psi',${t}),('probe',${t - 9000 * 60}),('shots',${t - 9000 * 60})`);
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT job FROM jobs ORDER BY job").map((r: any) => r.job)).toEqual(["github", "loc", "posts", "prune", "psi", "uptime"]);
+  });
 });
 
 describe("heartbeat", () => {
@@ -250,6 +257,8 @@ describe("health", () => {
   });
   it("not stale with no jobs yet, and a failing streak counts after the limit", () => {
     expect(computeHealth([], undefined)).toMatchObject({ stale: false, since: null, tokenDaysLeft: null, jobs: {} });
+    // A job the cron no longer runs (an old deploy's row) never shows, even before the daily prune removes it.
+    expect(Object.keys(computeHealth([{ job: "shots", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }, { job: "github", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }], null).jobs)).toEqual(["github"]);
     const t = now();
     const j = (last_err_at: number) => [{ job: "github", last_ok: null, last_err_code: "auth", last_err_at, alerted_at: null }];
     expect(computeHealth(j(t - 3600), null).stale).toBe(false);

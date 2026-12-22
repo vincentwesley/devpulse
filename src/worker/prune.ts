@@ -1,6 +1,7 @@
 import type { Env } from "./env";
 import { RETENTION_DAYS } from "./config";
 import { isoWeek } from "./psi";
+import { JOBS } from "./lib/jobs";
 
 const GRACE_S = 7 * 86400; // a repo that left `projects` keeps its history this long (a transient GitHub gap or a rename mishap is recoverable)
 
@@ -20,5 +21,7 @@ export async function pruneChecks(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM uptime_summary WHERE updated_at < ?").bind(t - GRACE_S), // sites no longer monitored
     env.DB.prepare("DELETE FROM meta WHERE key LIKE 'loc_try:%' AND substr(key, 10) NOT IN (SELECT repo FROM projects)"), // substr from 10 = after 'loc_try:'
     env.DB.prepare("DELETE FROM repo_alias WHERE repo NOT IN (SELECT repo FROM projects)"),
+    // Heartbeats of jobs the cron no longer runs (an older deploy's): they would sit in /api/health with an ever-growing age.
+    env.DB.prepare(`DELETE FROM jobs WHERE job NOT IN (${JOBS.map(() => "?").join(",")})`).bind(...JOBS),
   ]);
 }

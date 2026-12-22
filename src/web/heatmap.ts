@@ -78,12 +78,14 @@ function grid(all: Day[]) {
     const idx = (e: Event) => nodes.indexOf(e.currentTarget as SVGElement);
     cells.on("focus", (e) => say(idx(e))).on("click", (e) => say(idx(e))).on("pointerenter", (e) => say(idx(e)))
       .on("keydown", (e: KeyboardEvent) => {
-        const k: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+        // Left / Right a week, Up / Down a day, Home / End the first and last day (like the other charts).
+        const i = idx(e);
+        const k: Record<string, number> = { ArrowLeft: i - 7, ArrowRight: i + 7, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: nodes.length - 1 };
         if (!(e.key in k)) return;
         e.preventDefault();
-        const n = idx(e) + k[e.key];
+        const n = k[e.key];
         if (n < 0 || n >= nodes.length) return;
-        nodes[idx(e)].setAttribute("tabindex", "-1");
+        nodes[i].setAttribute("tabindex", "-1");
         nodes[n].setAttribute("tabindex", "0");
         nodes[n].focus();
       });

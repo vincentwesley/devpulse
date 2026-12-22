@@ -11,8 +11,9 @@ const SECTIONS: [string, string][] = [
   ["bento", "Overview"], ["projects", "Projects"], ["activity", "Activity"], ["status", "Uptime"], ["posts", "Latest posts"],
 ];
 const SHORTCUTS: [string, string][] = [
-  ["/ or Ctrl+K", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
-  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"], ["Esc", "Close"],
+  ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
+  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"],
+  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane or project page"],
 ];
 
 let projects: Project[] = [];

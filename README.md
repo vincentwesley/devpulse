@@ -70,7 +70,7 @@ Project pages: `/p/:name` serves the app shell with per-project title, descripti
 
 ## Layout and keyboard
 Header: verdict pill (click "N need attention" to filter the ledger to Failing), updated-ago, command palette and theme buttons; a slim banner appears when data is stale or the GitHub token is near expiry (`/api/health`). Then a bento strip (Pulse, Featured, Contributions, Totals, Languages), the **project ledger** (search, status chips, language filter, sortable columns; a Sort select replaces the headers on phones; the Activity and Uptime columns hide while nobody has data), a sticky detail pane on desktop or a full `/p/<name>` page on phones, then Activity, Uptime, Latest posts and the credits card. Dark by default, light via the toggle. Print gives a light status report (no controls, banner, pane or credits art).
-Keyboard: `/` or Ctrl/Cmd+K command palette (projects, sections, theme, *Copy feed URL*, *Copy status summary*), `?` shortcut help, `j`/`k` move through the ledger, `f` focuses its search, Enter opens, Esc closes. Tap targets are at least 44px on phones.
+Keyboard: `/` or Ctrl/Cmd+K command palette (projects, sections, theme, *Show keyboard shortcuts*, *Copy feed URL*, *Copy status summary*; Up/Down move, Enter runs), `?` shortcut help, `j`/`k` move through the ledger, `f` focuses its search, Enter opens, the arrow keys and Home/End move through a chart (contribution days, weekdays, weekly activity, uptime bars) and the overview tiles, Esc closes the palette, the pane or the project page. Tap targets are at least 44px on phones.
 Alert emails: see *Secrets* above (`ALERT_TO` + Email Routing); `/api/health` shows the job ages behind them.
 
 ## Project showcase (`.devpulse.json`)

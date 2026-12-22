@@ -90,12 +90,12 @@ const LH: [keyof NonNullable<Project["lighthouse"]>, string][] = [
 ];
 const grade = (n: number) => (n >= 90 ? "good" : n >= 50 ? "needs work" : "poor");
 
-/** Uptime % + a 30 (phone) / 90 day strip from the shared status data. */
-function uptimeBlock(p: Project, st: Status | null) {
+/** Uptime % + a 30 (phone) / 90 day strip from the shared status data. Nothing when there is no site: the pill already says "No live site". */
+function uptimeBlock(p: Project, st: Status | null): HTMLElement[] {
+  if (!p.url) return [];
   const box = el("div", "", "dt-up");
-  if (!p.url) return add(box, el("p", "no live site", "meta")), box;
   const s = siteFor(p, st);
-  if (!s) return add(box, el("p", NODATA, "meta")), box;
+  if (!s) return add(box, el("p", NODATA, "meta")), [box];
   const n = narrow() ? 30 : 90;
   const bars = lastBars(s.days, n);
   const pct = windowPct(bars);
@@ -106,7 +106,7 @@ function uptimeBlock(p: Project, st: Status | null) {
     add(strip, el("i", "", "", { "data-c": c.cls, title: `${d.date}: ${c.pct === null ? "no checks" : fmtPct(c.pct)}` }));
   }
   add(box, head, strip);
-  return box;
+  return [box];
 }
 
 export interface DetailOpts {
@@ -145,7 +145,7 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   add(head, el(`h${o.lvl}` as "h1", p.name, "dt-title", { tabindex: "-1" }));
   if (p.tagline) add(head, el("p", p.tagline, "dt-tag"));
   if (p.description && p.description !== p.tagline) add(head, el("p", p.description, "hub-desc"));
-  add(head, pills(p), uptimeBlock(p, o.status), actions(p, false));
+  add(head, pills(p), ...uptimeBlock(p, o.status), actions(p, false));
   add(root, head);
 
   // Health summary for screen readers; the dot in the ledger carries the same words.

@@ -70,6 +70,8 @@ test.describe("motion", () => {
     await loaded(page);
     for (const id of ["tile-pulse", "tile-featured", "tile-totals", "tile-contrib", "tile-langs"]) await expect(page.locator(`#${id} > .body.fade-in`), id).toHaveCount(1);
     expect(await page.locator("#tile-totals > .body").evaluate((e) => getComputedStyle(e).animationName)).toBe("dp-fade");
+    expect(await page.locator("#tile-contrib .heat").evaluate((e) => getComputedStyle(e).animationName)).toBe("dp-sweep");
+    expect(await page.locator("#tile-contrib .wk .bar").first().evaluate((e) => getComputedStyle(e).animationName)).toBe("dp-grow");
     await page.clock.fastForward("06:00"); // background refresh redraws the tiles
     await expect(page.locator("#tile-totals > .body")).toHaveCount(1);
     await expect(page.locator(".fade-in")).toHaveCount(0);
@@ -82,6 +84,8 @@ test.describe("motion", () => {
     await page.goto("/");
     await loaded(page);
     expect(await page.locator("#tile-totals > .body").evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
+    expect(await page.locator("#tile-contrib .heat").evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
+    expect(await page.locator("#tile-contrib .wk .bar").first().evaluate((e) => getComputedStyle(e).animationName)).toBe("none");
   });
 
   test("theme switch cross-fades for visitors, and switches at once under reduced motion", async ({ page }) => {

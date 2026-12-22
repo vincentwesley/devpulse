@@ -78,6 +78,17 @@ main > section[hidden] { display: none; }
   html[data-reveal] #tile-langs .fade-in { animation-delay: 160ms; }
   html[data-reveal] #tile-contrib .fade-in { animation-delay: 200ms; }
   @keyframes dp-fade { from { opacity: 0; } }
+  /* Contributions, first show only: the heat strip sweeps in left to right, the weekday bars grow from the baseline, one after another */
+  html[data-reveal] .fade-in .heat { animation: dp-sweep 0.9s ease-out 0.25s both; }
+  html[data-reveal] .fade-in .wk .bar { transform-box: fill-box; transform-origin: 50% 100%; animation: dp-grow 0.5s var(--fx-ease) both; }
+  html[data-reveal] .fade-in .wk-col:nth-child(2) .bar { animation-delay: 40ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(3) .bar { animation-delay: 80ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(4) .bar { animation-delay: 120ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(5) .bar { animation-delay: 160ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(6) .bar { animation-delay: 200ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(7) .bar { animation-delay: 240ms; }
+  @keyframes dp-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes dp-grow { from { transform: scaleY(0); } }
 }
 .hub-btn.dt-share { min-width: 8.5rem; } /* room for "Link copied", so the buttons beside it never move */
 

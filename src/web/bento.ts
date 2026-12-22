@@ -53,8 +53,8 @@ export function pulseReadout(p: Project, now = Date.now()): string {
   return [p.name, ci ? `CI ${ci}` : "no CI", up, age && `pushed ${age}`].filter(Boolean).join(" · ");
 }
 
-/** Featured: the first `featured` project, else the most recently pushed repo. */
-export const pickFeatured = (ps: Project[]): Project | undefined => sortFilter(ps, "active", "", "all")[0];
+/** Featured: the first project in showcase order (tier, then `featured`, then the most recently pushed). */
+export const pickFeatured = (ps: Project[]): Project | undefined => sortFilter(ps, "showcase", "", "all")[0];
 
 const LABEL: Record<S, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress" };
 

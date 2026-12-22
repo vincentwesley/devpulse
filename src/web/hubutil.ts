@@ -1,6 +1,8 @@
 import type { Commit, Project, Status } from "./api";
+import { tierRank } from "./tiers";
 
-export type Sort = "active" | "stars" | "name" | "status" | "lang" | "ci" | "uptime";
+/** showcase = the default: the tracker's showcase tier, then featured, then last push. active = last push only. */
+export type Sort = "showcase" | "active" | "stars" | "name" | "status" | "lang" | "ci" | "uptime";
 /** Ledger filter chips. live = healthy, failing = needs attention, wip = in progress or no signal. */
 export type StatusFilter = "all" | "live" | "failing" | "wip";
 
@@ -30,6 +32,10 @@ export function ciFromState(s: string | null): { cls: string; label: string } | 
 
 const pushed = (p: Project) => (p.pushedAt ? Date.parse(p.pushedAt) || 0 : 0);
 const feat = (p: Project) => (p.featured ? 1 : 0);
+const byTier = (a: Project, b: Project) => {
+  const [ta, oa] = tierRank(a.repo), [tb, ob] = tierRank(b.repo);
+  return ta - tb || (oa < ob ? -1 : oa > ob ? 1 : 0);
+};
 
 export type RowState = "ok" | "attn" | "wip" | "none";
 export const STATE_TEXT: Record<RowState, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress", none: "No signal" };
@@ -55,7 +61,8 @@ const ciRank = (p: Project) => (failing(p) ? 0 : ciOf(p)?.cls === "success" ? 3 
 const sRank: Record<RowState, number> = { attn: 0, wip: 1, none: 2, ok: 3 };
 const lowFirst = (a: number | null | undefined, b: number | null | undefined) => (a ?? Infinity) - (b ?? Infinity) || 0; // unknown last
 const cmp: Record<Sort, (a: Project, b: Project, bad: Set<string>) => number> = {
-  active: (a, b) => feat(b) - feat(a) || pushed(b) - pushed(a), // featured first under the default sort
+  showcase: (a, b) => byTier(a, b) || feat(b) - feat(a) || pushed(b) - pushed(a), // the default: tier, tier order, featured, newest push
+  active: (a, b) => pushed(b) - pushed(a),
   stars: (a, b) => b.stars - a.stars,
   name: (a, b) => a.name.localeCompare(b.name),
   status: (a, b, bad) => sRank[rowState(a, bad)] - sRank[rowState(b, bad)],

@@ -278,7 +278,7 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity, extras: ExtraMap = ne
 }
 
 const GAP_LIST = 30;
-export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[] }
+export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[] }
 /** Newest default-branch commit date (YYYY-MM-DD) among the commits the sync read, or null. */
 const lastCommitDay = (r: PubRepo): string | null => {
   const ts = r.commits.map((c) => c.ts).filter((t) => !Number.isNaN(Date.parse(t))).sort().pop();
@@ -295,7 +295,8 @@ export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS): HubGaps {
     const last = lastCommitDay(r);
     return !!(r.stage && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
   };
-  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale) };
+  // noCover: no showcase.image, so the project page has no picture (a repo fixes it with a real screenshot in .devpulse.json).
+  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image) };
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

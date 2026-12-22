@@ -133,15 +133,15 @@ describe("mapRepos with stages", () => {
     expect(hubGaps(pub).staleStage).toEqual(["stale"]);
     expect(hubGaps(pub, 60).staleStage).toEqual([]);
   });
-  it("lists public projects with no blurb or no stage", () => {
+  it("lists public projects with no blurb, no stage or no cover", () => {
     const { pub } = map([
       node("a", { description: null, notesText: notes("Next") }),
       node("b", { description: null, object: { text: JSON.stringify({ showcase: { tagline: "B tagline" } }) } }),
-      node("c", { notesText: notes("Shipped") }),
+      node("c", { notesText: notes("Shipped"), object: { text: JSON.stringify({ showcase: { image: "docs/c.png" } }) } }),
     ]);
-    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
-    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
-    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [] }); // row written before staleStage existed
+    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
+    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
+    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [], noCover: [] }); // row written before staleStage and noCover existed
     expect(hubGapsOf("not json")).toBeNull();
     expect(hubGapsOf(null)).toBeNull();
   });
@@ -212,7 +212,7 @@ describe("sync -> D1 -> API", () => {
     const ps = await get(env, "/api/projects");
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["hub", "Building", "2026-12-13"], ["site", null, null]]);
     const health = await get(env, "/api/health");
-    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [] });
+    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [], noCover: ["hub", "site"] });
 
     // Every table, every column: no private name and no line other than the stage word / date.
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);

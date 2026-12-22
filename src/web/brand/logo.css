@@ -152,6 +152,13 @@ html[data-logo="long"] .studio-signoff .brand-logo {
 }
 
 /* Logo size radios (segmented group; native radios keep the arrow-key behaviour). */
+/* Label and radios stay together, so "Logo size" never ends up alone at the end of the credits line. */
+.studio-signoff .logo-size {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
 .studio-signoff .logo-label {
   color: var(--fg-muted);
   font-size: 0.875rem;

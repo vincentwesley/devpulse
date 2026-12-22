@@ -9,7 +9,7 @@ Method: the live `/api/health` at 10:55 PM SGT, plus a fresh read of every liste
 - Listed: 21 repos (not capped). Hidden on purpose: DueReminder, access-ease, sg-rail (`HIDDEN_REPOS`) and the profile README repo.
 - Blurb: 21 of 21 (`gaps.noBlurb` empty).
 - Stage: 15 of 21 (was 3 on 21 Dec). `gaps.staleStage` empty.
-- Cover picture: 10 of 21 on default branches, 5 more waiting in open PRs.
+- Cover picture: 10 of 21 on default branches. With this branch's README fallback, 15 (black-hole, safe-regex, sdf-forge, squeeze and tldr-panel take their README's first picture). Still none: MetaLensVGC, clearslip, raftkeep, sg-time-machine (no picture in the README), editelier (editelier #15) and koi-pond (koi-pond #7).
 - Live link: 9 repos have a GitHub Website field. 4 more are live on Cloudflare Pages with no Website field, so the hub showed no link and never checked them: raftkeep, lenia-atlas, circuit-and-cpu-sim, editelier. From this branch on, a repo can name its site in `.devpulse.json` `showcase.site` (README, "Project showcase").
 
 | Repo | Stage on main | What closes the gap |

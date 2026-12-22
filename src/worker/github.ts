@@ -138,7 +138,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     after = conn.pageInfo.endCursor;
   }
   // Wipe guard input and each project's stored file data (the fallback), in one read.
-  const prev = (await db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated FROM projects")
+  const prev = (await db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated, url FROM projects")
     .all<{ repo: string; repo_id: string | null } & StoredExtra>()).results;
 
   // (2) each public repo's files (.devpulse.json, README, progress notes), in their own call. A failure here never fails the sync:

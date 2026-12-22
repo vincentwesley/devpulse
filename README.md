@@ -48,7 +48,7 @@ Everything on the hub comes from places the work already updates, so nobody edit
 | Which projects show | Every public, non-fork, non-archived repo | New repo appears at the next sync; archive it, add the `devpulse-ignore` topic, or write `Status: Scrapped` in its notes to take it off |
 | Stage (Building, Shipped, ...) and "notes" date | The `## Status` block at the top of the repo's `docs/next-session.md` (`- Status:` and `- Updated:` lines) | Every Claude session updates that block before it ends (repo `CLAUDE.md`, "Progress notes"); the push triggers a sync |
 | One-line blurb | `.devpulse.json` `showcase.tagline`, else the GitHub repo description | Edit either |
-| Live link, uptime, Lighthouse | The repo's GitHub "Website" field (https) | Edit the field |
+| Live link, uptime, Lighthouse | The repo's GitHub "Website" field (https), else `.devpulse.json` `showcase.site` | Edit either (a session can add `showcase.site` itself; the Website field is a repo setting) |
 | Commits, CI, release, languages, README excerpt | GitHub | Every push |
 
 The stage reader keeps only a known stage word (Next, Planning, Building, In review, Shipped, Paused, plus synonyms like Done or Parked) and a real `YYYY-MM-DD` date. The other lines of the block (what changed, next step, what waits on the owner) are never read into the database or shown. Notes are read for public repos only; a private repo's notes are never fetched (to take a private repo out of the private totals, archive it or give it the `devpulse-ignore` topic). A missing or unrecognised block shows no stage (no placeholder).
@@ -82,11 +82,13 @@ A public repo can add an optional `showcase` block next to `deps` in its root `.
     "featured": true,
     "tagline": "One line, 140 characters max.",
     "image": "docs/cover.png",
+    "site": "https://example.pages.dev",
     "links": [{ "label": "Live demo", "url": "https://example.com" }]
   }
 }
 ```
 - `tagline`: string, 1-140 chars. `featured`: boolean. `links`: up to 5 of `{label (<=30 chars), url (https, no credentials)}`.
+- `site`: the live site (https, no credentials, 300 chars max). Used only when the repo's GitHub "Website" field is empty or not https; it then becomes the project's link and is checked for uptime and Lighthouse like a Website field. If the files call fails, the stored site is kept.
 - `image`: repo-relative path, `^[A-Za-z0-9._/-]{1,200}\.(png|jpe?g|webp|gif)$`, no `..`, no leading `/`. SVG is never served.
 - `/img/:name` fetches `raw.githubusercontent.com/<GITHUB_OWNER>/<repo>/HEAD/<image>` (owner and repo from the sync, never from the request), no redirects, 10 s timeout, image/png|jpeg|webp|gif only, 2 MB cap, served same-origin with `nosniff`, edge-cached 24 h. Any failure is a `no-store` 404.
 - Privacy: the sync also reads `README.md` and stores a plain-text excerpt (<=1200 chars: first paragraphs and up to 6 bullets; badges, images, HTML and code stripped) for **public repos only**. Private repos' README, showcase and images are never stored or served.

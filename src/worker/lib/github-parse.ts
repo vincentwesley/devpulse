@@ -99,15 +99,23 @@ export function parseDeps(text: string): string[] {
   } catch { return []; }
 }
 
-export interface Showcase { featured: boolean; tagline: string | null; image: string | null; links: { label: string; url: string }[] }
+export interface Showcase { featured: boolean; tagline: string | null; image: string | null; links: { label: string; url: string }[]; site: string | null }
 const IMAGE = /^[A-Za-z0-9._/-]{1,200}\.(png|jpe?g|webp|gif)$/;
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\x00-\x1F\x7F]/;
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) ? v.trim() : null);
 
+/** An https URL of at most 300 chars with no control characters and no credentials, trimmed; else null. */
+export function httpsUrl(v: unknown): string | null {
+  const url = typeof v === "string" ? v.trim() : "";
+  if (!url || url.length > 300 || !isHttps(url) || CTRL.test(url)) return null;
+  const u = new URL(url);
+  return u.username || u.password ? null : url;
+}
+
 /** `.devpulse.json` `showcase` block. Strict: every invalid field is dropped, never coerced. */
 export function parseShowcase(text: string): Showcase {
-  const out: Showcase = { featured: false, tagline: null, image: null, links: [] };
+  const out: Showcase = { featured: false, tagline: null, image: null, links: [], site: null };
   try {
     const s = (JSON.parse(text) as { showcase?: Record<string, unknown> } | null)?.showcase;
     if (!s || typeof s !== "object" || Array.isArray(s)) return out;
@@ -115,12 +123,11 @@ export function parseShowcase(text: string): Showcase {
     out.tagline = str(s.tagline, 140);
     const img = typeof s.image === "string" ? s.image : "";
     if (IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".")) out.image = img;
+    out.site = httpsUrl(s.site);
     if (Array.isArray(s.links) && s.links.length <= 5)
       out.links = s.links.flatMap((l: { label?: unknown; url?: unknown } | null) => {
-        const label = str(l?.label, 30), url = typeof l?.url === "string" ? l.url.trim() : "";
-        if (!label || url.length > 300 || !isHttps(url) || CTRL.test(url)) return [];
-        const u = new URL(url);
-        return u.username || u.password ? [] : [{ label, url }];
+        const label = str(l?.label, 30), url = httpsUrl(l?.url);
+        return label && url ? [{ label, url }] : [];
       });
   } catch { /* invalid JSON -> defaults */ }
   return out;
@@ -204,19 +211,23 @@ export function extraFromText(devpulse: string | null | undefined, readme: strin
   const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
   return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), readme: readmeExcerpt(readme), ...parseStage(notes) };
 }
-export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null }
+export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null; url?: string | null }
 /** Extra from a stored projects row: what the hub showed last time, kept when the files can't be read this sync. */
 export function extraFromRow(r: StoredExtra): Extra {
   let links: Showcase["links"] = [];
   try { const j = JSON.parse(r.links_json ?? "[]"); if (Array.isArray(j)) links = j.filter((l) => l && typeof l.label === "string" && typeof l.url === "string"); } catch { /* none */ }
   const stage = (STAGES as readonly string[]).includes(r.stage ?? "") ? (r.stage as Stage) : null;
-  return { deps: parseDeps(r.deps ?? "[]"), showcase: { featured: !!r.featured, tagline: r.tagline, image: r.cover_path, links }, readme: r.readme_excerpt, stage, updated: stage ? r.stage_updated : null };
+  // The stored site is kept as the fallback site, so a live link read from .devpulse.json survives a sync whose files call failed.
+  // A GitHub Website field still wins in toRepo, so this never hides a newer one.
+  return { deps: parseDeps(r.deps ?? "[]"), showcase: { featured: !!r.featured, tagline: r.tagline, image: r.cover_path, links, site: httpsUrl(r.url) }, readme: r.readme_excerpt, stage, updated: stage ? r.stage_updated : null };
 }
 
 const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_updated: string | null } => {
   const s = n.isPrivate ? undefined : extras.get(n.nameWithOwner); // private repos' files are never fetched
   return {
-    full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
+    // The GitHub "Website" field wins; a public repo without one (or with a non-https one) can name its live site in
+    // .devpulse.json showcase.site, so a new project gets its link, uptime and Lighthouse without a repo setting.
+    full_name: n.nameWithOwner, name: n.name, homepage: isHttps(n.homepageUrl?.trim()) ? n.homepageUrl! : s?.showcase.site ?? n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
     topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
     stage: s?.stage ?? null, stage_updated: s?.stage ? s.updated : null,
   };

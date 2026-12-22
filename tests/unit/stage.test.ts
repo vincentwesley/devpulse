@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../../src/worker/api";
 import { blobsQuery, syncGithub, wantedFiles } from "../../src/worker/github";
-import { extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseStage, type GqlRepo } from "../../src/worker/lib/github-parse";
+import { extraFromRow, extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseShowcase, parseStage, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
 import { blobsData, listNode } from "./_gql";
 import { hubGapsOf } from "../../src/worker/lib/jobs";
 import type { Env } from "../../src/worker/env";
@@ -272,5 +272,59 @@ describe("sync -> D1 -> API", () => {
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["both", "Building", "2026-12-13"], ["huge", null, null], ["metalens", "Shipped", "2026-12-19"]]);
     const filesCall = queries.find((q) => q.includes("repository(owner:"))!;
     expect(filesCall.match(/docs\/prompts\/next-session\.md/g)).toHaveLength(3); // metalens, huge, gone; not both
+  });
+  it("a live site named in .devpulse.json gets the link (and uptime) when the repo has no GitHub Website, and keeps it on a failed files call", async () => {
+    stub(); world.notesStatus = 200;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { db, raw } = sqliteDb();
+    const env = { DB: db, GITHUB_TOKEN: "t", GITHUB_OWNER: "o" } as unknown as Env;
+    const dp = (site: string) => ({ object: { text: JSON.stringify({ showcase: { site } }) } }) as Partial<Node>;
+    world.nodes = [
+      node("pages", dp("https://pages.example.dev")), // no Website field: the file's site is used
+      node("both", { homepageUrl: "https://www.example.com", ...dp("https://other.example.dev") }), // the Website field wins
+      node("plain"), // neither: no site, as before
+    ];
+    await syncGithub(env, new Date("2026-12-23T00:00:01Z"));
+    const url = () => Object.fromEntries((raw.prepare("SELECT name, url FROM projects ORDER BY name").all() as { name: string; url: string | null }[]).map((r) => [r.name, r.url]));
+    expect(url()).toEqual({ both: "https://www.example.com", pages: "https://pages.example.dev", plain: null });
+    expect((await get(env, "/api/projects")).find((p: any) => p.name === "pages").url).toBe("https://pages.example.dev");
+
+    // GitHub fails the files call: the site read from the file last time stays (no blank link, uptime keeps checking it).
+    world.notesStatus = 502;
+    await syncGithub(env, new Date("2026-12-23T01:00:01Z"));
+    expect(url()).toEqual({ both: "https://www.example.com", pages: "https://pages.example.dev", plain: null });
+
+    // Files back: removing the site from the file removes the link.
+    world.notesStatus = 200;
+    world.nodes = world.nodes.map((n) => (n.name === "pages" ? node("pages") : n));
+    await syncGithub(env, new Date("2026-12-23T02:00:01Z"));
+    expect(url().pages).toBeNull();
+  });
+});
+
+describe("showcase.site (live site from .devpulse.json)", () => {
+  const site = (v: unknown) => parseShowcase(JSON.stringify({ showcase: { site: v } })).site;
+  it("keeps only a plain https URL", () => {
+    expect(site("https://raftkeep.pages.dev")).toBe("https://raftkeep.pages.dev");
+    expect(site("  https://x.pages.dev/app/  ")).toBe("https://x.pages.dev/app/");
+    for (const bad of ["http://x.dev", "javascript:alert(1)", "https://user:pw@x.dev", "https://x.dev/\u0000", `https://x.dev/${"a".repeat(300)}`, "x.dev", 42, null, ["https://x.dev"]])
+      expect(site(bad)).toBeNull();
+    expect(parseShowcase("{}").site).toBeNull();
+  });
+  it("is used only when the GitHub Website field is missing or not https, and never for a private repo", () => {
+    const ex = (s: string) => extraFromText(JSON.stringify({ showcase: { site: s } }), null, null);
+    const ns = [
+      node("a"), node("b", { homepageUrl: "https://gh.example.com" }), node("c", { homepageUrl: "http://insecure.example.com" }),
+      node("d", { homepageUrl: "   " }), node("secret", { isPrivate: true }),
+    ];
+    const { pub } = mapRepos(ns, Infinity, new Map(["a", "b", "c", "d", "secret"].map((n) => [`o/${n}`, ex(`https://${n}.pages.dev`)])));
+    expect(Object.fromEntries(pub.map((p) => [p.name, siteUrl(p)]))).toEqual({ a: "https://a.pages.dev", b: "https://gh.example.com", c: "https://c.pages.dev", d: "https://d.pages.dev" });
+    expect(JSON.stringify(pub)).not.toMatch(/secret/);
+  });
+  it("a stored project row gives its stored site back as the fallback", () => {
+    const row = { deps: null, tagline: null, featured: 0, cover_path: null, links_json: null, readme_excerpt: null, stage: null, stage_updated: null };
+    expect(extraFromRow({ ...row, url: "https://kept.pages.dev" }).showcase.site).toBe("https://kept.pages.dev");
+    expect(extraFromRow({ ...row, url: null }).showcase.site).toBeNull();
+    expect(extraFromRow({ ...row, url: "ftp://nope" }).showcase.site).toBeNull();
   });
 });

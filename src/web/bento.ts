@@ -5,7 +5,8 @@ import { contribTile } from "./heatmap";
 import { totalsTile } from "./hero";
 import { ciFromState, initialOf, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
 import { langsTile } from "./languages";
-import { navigate, navLink } from "./nav";
+import { focusPaneTitle, navigate, navLink } from "./nav";
+import { showAttention } from "./shell";
 import { toProjectPath } from "./urlstate";
 
 type S = "ok" | "attn" | "wip";
@@ -122,7 +123,10 @@ function pulse(ps: Project[], open: Set<string>) {
     const say = () => { readout.textContent = pulseReadout(p); };
     b.addEventListener("focus", say);
     b.addEventListener("pointerenter", say);
-    b.addEventListener("click", () => navigate(toProjectPath(p.name)));
+    b.addEventListener("click", (e) => {
+      navigate(toProjectPath(p.name));
+      if (e.detail === 0) focusPaneTitle(b); // keyboard on desktop: into the pane; Esc comes back here
+    });
     const li = el("li");
     add(li, b);
     add(ul, li);
@@ -150,7 +154,13 @@ function pulse(ps: Project[], open: Set<string>) {
       add(li, navLink(p.name, toProjectPath(p.name), "pulse__chip"));
       add(names, li);
     }
-    if (bad.length > 3) add(names, el("li", `+${bad.length - 3}`, "pulse__more"));
+    if (bad.length > 3) {
+      const more = el("button", `+${bad.length - 3} more`, "pulse__more", { type: "button", "aria-label": `Show all ${bad.length} that need attention in Projects` });
+      more.addEventListener("click", () => showAttention());
+      const li = el("li");
+      add(li, more);
+      add(names, li);
+    }
     add(out, names);
   }
   add(out, readout);

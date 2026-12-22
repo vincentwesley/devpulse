@@ -78,12 +78,14 @@ function grid(all: Day[]) {
     const idx = (e: Event) => nodes.indexOf(e.currentTarget as SVGElement);
     cells.on("focus", (e) => say(idx(e))).on("click", (e) => say(idx(e))).on("pointerenter", (e) => say(idx(e)))
       .on("keydown", (e: KeyboardEvent) => {
-        const k: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+        // Left / Right a week, Up / Down a day, Home / End the first and last day (like the other charts).
+        const i = idx(e);
+        const k: Record<string, number> = { ArrowLeft: i - 7, ArrowRight: i + 7, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: nodes.length - 1 };
         if (!(e.key in k)) return;
         e.preventDefault();
-        const n = idx(e) + k[e.key];
+        const n = k[e.key];
         if (n < 0 || n >= nodes.length) return;
-        nodes[idx(e)].setAttribute("tabindex", "-1");
+        nodes[i].setAttribute("tabindex", "-1");
         nodes[n].setAttribute("tabindex", "0");
         nodes[n].focus();
       });
@@ -127,9 +129,10 @@ function weekdays(t: number[]) {
   const out = el("div", "", "ct__wk");
   const readout = el("p", "Tap or focus a bar for details.", "tile-readout", { "aria-live": "polite" });
   const svg = create("svg").attr("class", "wk").attr("viewBox", `0 0 ${w} ${h + 18}`)
-    .attr("role", "group").attr("aria-label", "Commits by weekday");
+    .attr("role", "group").attr("aria-label", "Commits by weekday. Arrow keys move between days.");
+  // One tab stop for the chart (like the heat strip and the uptime bars); arrows move between days.
   const g = svg.selectAll("g").data(t).join("g").attr("class", "wk-col").attr("transform", (_, i) => `translate(${i * (bw + gap) + gap / 2},0)`)
-    .attr("role", "button").attr("tabindex", 0).attr("aria-label", (n, i) => `${WD[i]}: ${plural(n, "commit")}`);
+    .attr("role", "img").attr("tabindex", (_, i) => (i === 0 ? 0 : -1)).attr("aria-label", (n, i) => `${WD[i]}: ${plural(n, "commit")}`);
   g.append("rect").attr("class", "hit").attr("x", -gap / 2).attr("width", bw + gap).attr("height", h + 18).attr("fill", "transparent");
   g.append("rect").attr("class", "bar").attr("width", bw).attr("y", (n) => h - y(n)).attr("height", (n) => y(n));
   g.append("text").attr("x", bw / 2).attr("y", h + 14).attr("aria-hidden", "true").text((_, i) => WD[i]);
@@ -139,6 +142,15 @@ function weekdays(t: number[]) {
     readout.textContent = `${WD[i]}: ${plural(t[i], "commit")}`;
   };
   g.on("focus", say).on("click", say).on("pointerenter", say);
+  g.on("keydown", (e: KeyboardEvent) => {
+    const i = nodes.indexOf(e.currentTarget as SVGElement);
+    const n = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: nodes.length - 1 }[e.key];
+    if (n === undefined || n < 0 || n >= nodes.length) return;
+    e.preventDefault();
+    nodes[i].setAttribute("tabindex", "-1");
+    nodes[n].setAttribute("tabindex", "0");
+    nodes[n].focus();
+  });
   add(out, svg.node() as unknown as SVGElement, readout);
   return out;
 }

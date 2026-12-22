@@ -90,12 +90,12 @@ const LH: [keyof NonNullable<Project["lighthouse"]>, string][] = [
 ];
 const grade = (n: number) => (n >= 90 ? "good" : n >= 50 ? "needs work" : "poor");
 
-/** Uptime % + a 30 (phone) / 90 day strip from the shared status data. */
-function uptimeBlock(p: Project, st: Status | null) {
+/** Uptime % + a 30 (phone) / 90 day strip from the shared status data. Nothing when there is no site: the pill already says "No live site". */
+function uptimeBlock(p: Project, st: Status | null): HTMLElement[] {
+  if (!p.url) return [];
   const box = el("div", "", "dt-up");
-  if (!p.url) return add(box, el("p", "no live site", "meta")), box;
   const s = siteFor(p, st);
-  if (!s) return add(box, el("p", NODATA, "meta")), box;
+  if (!s) return add(box, el("p", NODATA, "meta")), [box];
   const n = narrow() ? 30 : 90;
   const bars = lastBars(s.days, n);
   const pct = windowPct(bars);
@@ -106,7 +106,7 @@ function uptimeBlock(p: Project, st: Status | null) {
     add(strip, el("i", "", "", { "data-c": c.cls, title: `${d.date}: ${c.pct === null ? "no checks" : fmtPct(c.pct)}` }));
   }
   add(box, head, strip);
-  return box;
+  return [box];
 }
 
 export interface DetailOpts {
@@ -130,6 +130,8 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
     add(d, el(`h${o.lvl + 1}` as "h2", title, "micro dt-h"), ...kids);
     return d;
   };
+  /** A short section: on the full page at tablet width it shares a row with the next short one. */
+  const half = (d: HTMLElement) => { d.classList.add("dt-sec--half"); return d; };
 
   if (o.onClose) {
     const b = el("button", "", "hs-btn hub-btn dt-close", { type: "button", "aria-label": `Close ${p.name} details` });
@@ -143,7 +145,7 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   add(head, el(`h${o.lvl}` as "h1", p.name, "dt-title", { tabindex: "-1" }));
   if (p.tagline) add(head, el("p", p.tagline, "dt-tag"));
   if (p.description && p.description !== p.tagline) add(head, el("p", p.description, "hub-desc"));
-  add(head, pills(p), uptimeBlock(p, o.status), actions(p, false));
+  add(head, pills(p), ...uptimeBlock(p, o.status), actions(p, false));
   add(root, head);
 
   // Health summary for screen readers; the dot in the ledger carries the same words.
@@ -169,6 +171,13 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   if (p.createdAt) row("Created", day(fmtDate(p.createdAt), "", " → now"));
   if (p.release) row("Release", ...(p.release.at ? [p.release.tag, day(fmtDate(p.release.at))] : [p.release.tag]));
   add(root, dl);
+
+  // Links sit with the summary: someone landing from a shared link looks for them first.
+  if (p.links?.length) {
+    const ul = el("ul", "", "list");
+    for (const l of p.links) { const li = el("li"); add(li, link(l.label, l.url)); add(ul, li); }
+    add(root, sec("Links", ul));
+  }
 
   if (p.readme) {
     const box = el("div", "", "pp-read");
@@ -215,18 +224,12 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   if (p.lighthouse) {
     const ul = el("ul", "", "hub-langs");
     for (const [k, label] of LH) add(ul, el("li", `${label} ${p.lighthouse[k] as number} ${grade(p.lighthouse[k] as number)}`));
-    add(root, sec("Lighthouse", ul, el("p", `Week ${p.lighthouse.week}`, "muted")));
+    add(root, half(sec("Lighthouse", ul, el("p", `Week ${p.lighthouse.week}`, "muted"))));
   }
   if (p.deps?.length) {
     const ul = el("ul", "", "hub-langs");
     for (const x of p.deps) { const li = el("li"); add(li, link(`${x.name}: ${x.indicator}`, x.url)); add(ul, li); }
-    add(root, sec("Dependencies", ul));
-  }
-
-  if (p.links?.length) {
-    const ul = el("ul", "", "list");
-    for (const l of p.links) { const li = el("li"); add(li, link(l.label, l.url)); add(ul, li); }
-    add(root, sec("Links", ul));
+    add(root, half(sec("Dependencies", ul)));
   }
 
   if (p.topics?.length) {
@@ -242,11 +245,11 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
       add(ul, li);
       return b;
     });
-    add(root, sec("Topics", ul));
+    add(root, half(sec("Topics", ul)));
   }
 
   const n = encodeURIComponent(p.name);
-  add(root, sec("Status badge", copyRow("badge", `![status](${location.origin}/badge/${n}.svg)`)),
-    sec("Project card", copyRow("card", `![card](${location.origin}/card/${n}.svg)`)));
+  add(root, half(sec("Status badge", copyRow("badge", `![status](${location.origin}/badge/${n}.svg)`))),
+    half(sec("Project card", copyRow("card", `![card](${location.origin}/card/${n}.svg)`))));
   return root;
 }

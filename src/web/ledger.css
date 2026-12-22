@@ -1,6 +1,8 @@
 /* Project ledger (table), detail pane / project page, featured card + cover tiles, shared hub-* bits. Tokens only; hover under (hover:hover); motion gated. */
 main > section[hidden] { display: none; }
 body[data-view="project"] main > :not(#pp):not(.creator) { display: none; }
+/* The page fills the screen from its first frame, so the credits below it never show and then jump away while the project loads. */
+body[data-view="project"] #pp { min-height: 100vh; min-height: 100svh; align-content: start; }
 .sc-live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; } }
 
@@ -19,10 +21,10 @@ body[data-view="project"] main > :not(#pp):not(.creator) { display: none; }
 .hub-topic[aria-pressed="true"] { color: var(--accent-fg); background: var(--accent); }
 .hub-topic::after { content: ""; position: absolute; inset: -6px -3px; } /* 44px hit area, same look */
 @media (pointer: coarse) { .hub-topic { min-height: 44px; } }
-.hub-chart { width: 100%; height: auto; display: block; }
+.hub-chart { width: 100%; max-width: 32rem; height: auto; display: block; } /* past 32rem the axis text would grow with the chart */
 .hub-chart .wk-col { outline: none; }
 .hub-chart .wk-col:focus-visible .hit { stroke: var(--focus, var(--accent)); stroke-width: 2; }
-.hub-ax { font: 16px var(--font-data); fill: var(--fg-muted); }
+.hub-ax { font: 18px var(--font-data); fill: var(--fg-muted); }
 .hub-readout { margin: var(--s1) 0 0; min-height: 1.6em; font-family: var(--font-data); }
 .hub-key::before { content: ""; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: var(--s1); background: var(--accent); }
 .hub-key--del::before { background: var(--fx-2); }
@@ -106,7 +108,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 /* ledger narrower than the full table: drop language, then phone cards (sort select replaces the headers) */
 @container (max-width: 760px) { .c-lang, .c-up .lg-pct { display: none; } }
 @container (max-width: 600px) {
-  .lg-search { flex: 1 1 9rem; max-width: none; }
+  .lg-search { flex: 1 1 100%; max-width: none; } /* own row: the placeholder isn't cut off beside the sort select */
   .lg-sortsel { display: flex; }
   .lg-q, .lg-lang, .lg-chip, .lg-clear { min-height: 44px; }
   .lg-table, .lg-table tbody { display: block; }
@@ -120,6 +122,9 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
   .c-ci { grid-area: 2 / 2; }
   .c-push { grid-area: 2 / 3; }
   .c-up { grid-area: 2 / 4; }
+  /* no CI badge: pull the date and uptime left, so they line up under the name (no empty column gap) */
+  .c-ci.is-empty ~ .c-push { grid-column: 2; }
+  .c-ci.is-empty ~ .c-up { grid-column: 3 / 5; }
   .c-up .up-bar { display: none; }
   .c-up .lg-pct { display: inline; }
   .lg-tag { display: none; }
@@ -131,7 +136,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 .dt { display: grid; gap: var(--s4); min-width: 0; }
 .dt-close { justify-self: end; }
 .dt .sc-media { max-height: 14rem; }
-.dt--page .sc-media { max-height: 20rem; }
+.dt--page .sc-media { max-height: clamp(9rem, 32vw, 16rem); }
 .dt-head { display: grid; gap: var(--s3); }
 .dt-title { margin: 0; width: fit-content; max-width: 100%; font: 700 var(--fs-h2)/1.2 var(--font-head); overflow-wrap: anywhere; outline-offset: 4px; }
 .dt--page .dt-title, .pp > .dt-title { font-size: var(--fs-display); }
@@ -139,7 +144,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 .dt-tag { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; }
 .dt-up { display: grid; gap: var(--s2); }
 .dt-up p { margin: 0; }
-.dt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--s3); margin: 0; padding: var(--s3) 0; border-block: var(--rule); }
+.dt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s3); margin: 0; padding: var(--s3) 0; border-block: var(--rule); }
 .dt-stats dt { color: var(--fg-muted); font: 400 var(--fs-meta)/1.3 var(--font-data); }
 .dt-stats dd { margin: 0; font: 400 var(--fs-body)/1.3 var(--font-data); overflow-wrap: anywhere; }
 .dt-nobr { white-space: nowrap; } /* YYYY-MM-DD stays on one line (10 characters fit the narrowest 8rem column) */
@@ -153,7 +158,23 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 .pp-read ul { margin: 0; padding-left: var(--s5); display: grid; gap: var(--s1); }
 .pp { display: grid; gap: var(--s5); min-width: 0; }
 .pp-back { justify-self: start; }
+.pp-back--end { margin-top: var(--s2); }
+/* Tablet-width page: short sections two to a row, long ones (README, activity, commits) full width. */
+@media (min-width: 700px) {
+  .dt--page { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s5); }
+  .dt--page > * { grid-column: 1 / -1; }
+  .dt--page > .dt-sec--half { grid-column: auto; align-content: start; }
+}
 .pp-tries { display: grid; gap: var(--s3); padding-top: var(--s4); border-top: var(--rule); }
 .pp-tries .micro { margin: 0; }
 .pp-try { display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .pp-try a { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Windows high contrast (forced colors) would blank these: they are drawn with background colours. Each one has a text
+   twin (percentages, uptime figures, language names), so they keep their own colours as a picture of the same data. */
+@media (forced-colors: active) {
+  .up-bar, .st__bars, .lang__bar, .lang__sw, .lg-dot, .ft__dot { forced-color-adjust: none; }
+  /* The chart columns show focus with a stroke, which keeps its own light-blue colour here and fades on a white theme;
+     the system highlight colour shows in every theme ("html" outranks the same rule in bento.css). */
+  html .wk-col:focus-visible .bar, html .hub-chart .wk-col:focus-visible .hit { stroke: Highlight; }
+}

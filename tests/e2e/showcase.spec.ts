@@ -66,6 +66,9 @@ test("cover image when set, generated tile when missing or a placeholder", async
   const img = page.locator("#pp img.sc-media");
   await expect(img).toHaveAttribute("width", "1200");
   await expect(img).toHaveAttribute("height", "630");
+  // The top cover is the largest paint on a phone: never lazy (Lighthouse LCP 2.6 s -> 2.3 s, 22 Dec).
+  await expect(img).toHaveAttribute("loading", "eager");
+  await expect(img).toHaveAttribute("fetchpriority", "high");
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
   await page.goto("/p/Beta%20%3Cb%3Ex%3C%2Fb%3E");
   await expect(page.locator("#pp img")).toHaveCount(0);

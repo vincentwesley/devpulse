@@ -7,9 +7,9 @@
 #tile-contrib { min-height: 30.5rem; }
 #tile-totals, #tile-langs { min-height: 17rem; }
 @media (min-width: 600px) and (max-width: 899.98px) {
-  #tile-featured { min-height: 25.75rem; }
-  #tile-pulse { min-height: 12.5rem; }
-  #tile-contrib { min-height: 28.5rem; }
+  #tile-featured { min-height: 27.75rem; } /* the cover or its placeholder: 11rem */
+  #tile-pulse { min-height: 13rem; }
+  #tile-contrib { min-height: 29rem; }
   #tile-totals, #tile-langs { min-height: 14.75rem; }
 }
 
@@ -38,9 +38,12 @@
 .ft { display: flex; flex-direction: column; gap: var(--s4); height: 100%; }
 .ft__media { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; object-fit: cover; background: var(--border); }
 .ft__media { max-height: 11rem; }
-.ft__tile { display: grid; place-items: center; aspect-ratio: auto; height: 7.5rem; }
+/* From 600px the placeholder takes the same box as a cover image, so a cover that fails (or a project without one)
+   never changes the tile's height after it has drawn. */
+.ft__tile { display: grid; place-items: center; }
+@media (max-width: 599.98px) { .ft__tile { aspect-ratio: auto; height: 7.5rem; } } /* phones: a short placeholder (the tile is one column) */
 .ft__initial { font: 700 2.5rem/1 var(--font-head); color: var(--fg); opacity: 0.85; }
-@media (min-width: 900px) { .ft__media { max-height: 16rem; } .ft__tile { height: 10rem; } }
+@media (min-width: 900px) { .ft__media { max-height: 10rem; } } /* beside Pulse and Totals: the cover is a banner here, cropped to fit the two rows */
 .ft__body { display: flex; flex-direction: column; gap: var(--s3); flex: 1; min-width: 0; }
 .ft__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
 .ft__head h3 { font-size: var(--fs-h2); }
@@ -67,8 +70,10 @@
 .pulse__attn li { padding-block: 12px; } /* room for the chip hit area */
 .pulse__chip { position: relative; display: inline-block; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
 .pulse__chip::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
-.pulse__more { color: var(--fg-muted); }
-@media (hover: hover) { .pulse__chip:hover { color: var(--accent); } }
+.pulse__more { position: relative; padding: 2px var(--s2); font: inherit; color: var(--fg-muted); background: transparent; border: 1px dashed var(--border-strong); border-radius: 0; cursor: pointer; white-space: nowrap; }
+.pulse__more::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
+.pulse__more:focus-visible { outline: var(--ring); outline-offset: 2px; }
+@media (hover: hover) { .pulse__chip:hover, .pulse__more:hover { color: var(--accent); } .pulse__more:hover { border-color: var(--accent); } }
 .pulse__cell:focus-visible { outline: var(--ring); outline-offset: -2px; }
 @media (hover: hover) { .pulse__cell:hover .pulse__pix { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: no-preference) { .pulse__pix { transition: transform 0.2s var(--fx-ease); } }

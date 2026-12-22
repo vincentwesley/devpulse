@@ -31,14 +31,20 @@ defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){
 }}}}`;
 // File text for up to BLOBS_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in),
 // and only the files the repo list showed to exist within the size limits.
-const FILES = [["dp", "HEAD:.devpulse.json"], ["rm", "HEAD:README.md"], ["nt", "HEAD:docs/next-session.md"]] as const;
+// `np` is the second place a repo keeps its progress notes (MetaLensVGC's CLAUDE.md names docs/prompts/next-session.md).
+// The light repo list doesn't ask for its size (one lookup fewer there, where GitHub timed out on 16 Dec), so it is asked
+// only for repos with no docs/next-session.md, in this call whose failure never fails the sync, and its text is dropped
+// when the size it reports is over NOTES_MAX_BYTES.
+const FILES = [["dp", "HEAD:.devpulse.json"], ["rm", "HEAD:README.md"], ["nt", "HEAD:docs/next-session.md"], ["np", "HEAD:docs/prompts/next-session.md"]] as const;
 type FileKey = (typeof FILES)[number][0];
 export interface BlobWant { full: string; files: FileKey[] }
 
-/** Which of a repo's files to fetch: present on the default branch and within the size limits. */
+/** Which of a repo's files to fetch: present on the default branch and within the size limits; the second notes path
+ *  only when the repo has no docs/next-session.md (a notes file over the limit is not replaced by the other one). */
 export function wantedFiles(n: GqlRepo): FileKey[] {
   const ok = (b: { byteSize?: number | null } | null | undefined, max: number) => typeof b?.byteSize === "number" && b.byteSize <= max;
-  return [...(ok(n.object, MAX_DEPS_FILE) ? ["dp" as const] : []), ...(ok(n.readme, README_MAX_BYTES) ? ["rm" as const] : []), ...(ok(n.notes, NOTES_MAX_BYTES) ? ["nt" as const] : [])];
+  const notes: FileKey[] = ok(n.notes, NOTES_MAX_BYTES) ? ["nt"] : typeof n.notes?.byteSize === "number" ? [] : ["np"];
+  return [...(ok(n.object, MAX_DEPS_FILE) ? ["dp" as const] : []), ...(ok(n.readme, README_MAX_BYTES) ? ["rm" as const] : []), ...notes];
 }
 
 export function blobsQuery(wants: BlobWant[]): { query: string; variables: Record<string, string> } {
@@ -48,11 +54,13 @@ export function blobsQuery(wants: BlobWant[]): { query: string; variables: Recor
     const [owner, name] = full.split("/");
     variables[`o${i}`] = owner; variables[`n${i}`] = name;
     vars.push(`$o${i}:String!,$n${i}:String!`);
-    fields.push(`r${i}:repository(owner:$o${i},name:$n${i}){${FILES.filter(([k]) => files.includes(k)).map(([k, path]) => `${k}:object(expression:"${path}"){...on Blob{text}}`).join(" ")}}`);
+    fields.push(`r${i}:repository(owner:$o${i},name:$n${i}){${FILES.filter(([k]) => files.includes(k)).map(([k, path]) => `${k}:object(expression:"${path}"){...on Blob{${k === "np" ? "byteSize " : ""}text}}`).join(" ")}}`);
   });
   return { query: `query(${vars.join(",")}){${fields.join(" ")}}`, variables };
 }
-type Blob = { text?: string | null } | null | undefined;
+type Blob = { text?: string | null; byteSize?: number | null } | null | undefined;
+/** The second notes file's text, only when GitHub reports a size within NOTES_MAX_BYTES. */
+const altNotes = (b: Blob): string | null => (b && typeof b.byteSize === "number" && b.byteSize <= NOTES_MAX_BYTES ? b.text ?? null : null);
 type BlobsResp = { data?: Record<string, Partial<Record<FileKey, Blob>> | null> };
 
 /** Each wanted repo's file data. Repos with no file to read need no request. Throws on any failure: the caller keeps stored data. */
@@ -65,7 +73,7 @@ export async function fetchBlobs(env: Env, nodes: GqlRepo[]): Promise<Map<string
   const { query, variables } = blobsQuery(ask);
   const data = (await gql<BlobsResp>(env, query, variables, BLOBS_TIMEOUT_MS)).data;
   if (!data) throw new JobError("parse", "graphql files: no data");
-  ask.forEach(({ full }, i) => { const r = data[`r${i}`]; out.set(full, extraFromText(r?.dp?.text, r?.rm?.text, r?.nt?.text)); });
+  ask.forEach(({ full }, i) => { const r = data[`r${i}`]; out.set(full, extraFromText(r?.dp?.text, r?.rm?.text, r?.nt?.text ?? altNotes(r?.np))); });
   return out;
 }
 
@@ -157,8 +165,11 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
 
-  // Wipe guard: an empty or less-than-half result while rows exist is a bad response, never a mass delete.
-  if (prev.length && repos.length * 2 < prev.length) throw new JobError("parse", `sync returned ${repos.length} of ${prev.length} repos, refusing to delete`);
+  // Wipe guard: an empty or less-than-half answer while rows exist is a bad response, never a mass delete. It counts the public
+  // repos GitHub answered with, before the hub's own hiding (Scrapped notes, archived, devpulse-ignore, HIDDEN_REPOS): those
+  // are deliberate, and counting only the shown ones made every sync fail for good once most projects were hidden at once.
+  const answered = nodes.filter((n) => !n.isPrivate).length;
+  if (prev.length && answered * 2 < prev.length) throw new JobError("parse", `sync returned ${answered} of ${prev.length} repos, refusing to delete`);
   // Rename: same permanent id under a new name. Re-key every table in this batch (OR IGNORE: a PK clash leaves the old row for orphan cleanup).
   const idToRepo = new Map(prev.flatMap((p) => (p.repo_id ? [[p.repo_id, p.repo] as const] : [])));
   const renames = repos.flatMap((r) => { const old = r.repo_id ? idToRepo.get(r.repo_id) : undefined; return old && old !== r.full_name ? [{ old, to: r.full_name, name: r.name }] : []; });

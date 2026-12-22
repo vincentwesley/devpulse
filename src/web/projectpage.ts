@@ -1,6 +1,6 @@
-import { add, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
+import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
 import { commitsFor, openIncidentRepos, siteFor } from "./hubutil";
-import { closeDetail, navigate, navLink, setRouteHandler, wide } from "./nav";
+import { closeDetail, navigate, navLink, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { markSelected, showTopic, toggleTopic, topicNow } from "./projects";
 import { parseProjectPath, parseUrl, toProjectPath } from "./urlstate";
 
@@ -10,6 +10,10 @@ const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activ
 let ps: Project[] = [];
 let commits: Commit[] = [];
 let projState: "loading" | Res<unknown>["state"] = "loading";
+let projBusy = false; // the last /api/projects answer was 429
+let retry: (() => unknown) | null = null;
+/** main.ts hands over its refresh, so "Project unavailable" can offer Retry like the hub's sections. */
+export const setRetry = (f: () => unknown) => { retry = f; };
 let status: Status | null = null;
 let shown: string | null = null; // name rendered into #pp (full page), "" while loading; so background refreshes don't redraw under the reader
 let pageKey = "";
@@ -31,6 +35,7 @@ document.body.appendChild(live);
 
 export function setProjects(res: Res<Project[]>, cs: Commit[]) {
   projState = res.state;
+  projBusy = res.state === "error" && !!res.busy;
   if (res.state === "ok") { ps = res.data; commits = cs; }
   renderRoute();
 }
@@ -56,7 +61,9 @@ const detailOpts = (lvl: 1 | 3) => ({
 const back = () => navLink("← All projects", "/", "hs-btn hub-btn hub-btn--alt pp-back");
 function pageEl(p: Project, d: NonNullable<typeof D>) {
   const root = el("div", "", "pp");
-  add(root, back(), d.buildDetail(p, detailOpts(1)));
+  // A second way back at the end, so a long page on a phone doesn't need a scroll to the top.
+  const end = navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end");
+  add(root, back(), d.buildDetail(p, detailOpts(1)), end);
   return root;
 }
 
@@ -69,9 +76,15 @@ function suggest(name: string): Project[] {
 
 function notFound(name: string) {
   const root = el("div", "", "pp");
-  const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : "couldn't load";
+  const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : projBusy ? BUSY : "couldn't load";
   add(root, back(),
     el("h1", projState === "ok" ? "Project not found" : "Project unavailable", "dt-title", { tabindex: "-1" }), el("p", msg, "hub-desc"));
+  if (projState === "error" && retry) {
+    const b = el("button", "Retry", "hs-btn retry", { type: "button" });
+    const again = retry;
+    b.addEventListener("click", () => { b.disabled = true; root.setAttribute("aria-busy", "true"); void Promise.resolve(again()).finally(() => { b.disabled = false; root.removeAttribute("aria-busy"); }); });
+    add(root, b);
+  }
   const tries = projState === "ok" ? suggest(name) : [];
   if (tries.length) {
     const list = el("ul", "", "pp-try");
@@ -99,6 +112,7 @@ function closePane() {
   paneName = null;
   paneKey = "";
   pane().hidden = true;
+  pane().removeAttribute("aria-busy");
   pane().replaceChildren();
   markSelected(null);
 }
@@ -110,15 +124,28 @@ function resetPage() {
 
 /** Desktop: fill the sticky pane. */
 function paintPane(name: string, p: Project | undefined) {
-  if (!p) return closePane(); // still loading
-  const d = needDetail();
-  if (!d) return;
-  const key = keyOf(p), box = pane();
+  const box = pane();
+  if (!p && projState !== "loading") return closePane(); // loaded and gone (the caller shows the not-found page)
+  // Still loading: open the pane with a placeholder now, so a direct /p/<name> load lays the list out beside it from
+  // the first frame instead of shifting it when the data lands.
+  if (!p || !needDetail()) {
+    if (paneName === name) return;
+    paneName = name;
+    paneKey = "";
+    const k = el("div", "", "skel body", { "aria-hidden": "true" });
+    add(k, el("i"), el("i"), el("i"));
+    box.replaceChildren(k);
+    box.setAttribute("aria-busy", "true");
+    box.hidden = false;
+    return;
+  }
+  const key = keyOf(p);
   if (paneName === name && (key === paneKey || box.contains(document.activeElement))) return;
-  const fresh = paneName !== name;
+  const fresh = paneName !== name || paneKey === "";
   paneName = name;
   paneKey = key;
-  box.replaceChildren(d.buildDetail(p, detailOpts(3)));
+  box.removeAttribute("aria-busy");
+  box.replaceChildren(D!.buildDetail(p, detailOpts(3)));
   box.hidden = false;
   if (!fresh) return;
   box.scrollTop = 0;
@@ -132,7 +159,9 @@ function paintPage(name: string, p: Project | undefined) {
   const root = pp();
   document.body.dataset.view = "project";
   root.hidden = false;
-  if (shown === name && p) {
+  // Already showing this project: redraw only when it changed, never under the reader. (pageKey "" means the page
+  // showed "unavailable" or "not found"; a project that has loaded since takes the full path below.)
+  if (shown === name && p && pageKey !== "") {
     const key = keyOf(p);
     if (key === pageKey || root.contains(document.activeElement)) return;
     pageKey = key;
@@ -191,11 +220,16 @@ addEventListener("hashchange", renderRoute);
 matchMedia("(min-width: 1024px)").addEventListener("change", renderRoute);
 setRouteHandler(renderRoute);
 
-// Esc closes the pane and puts focus back on its row.
+// Esc closes the pane and puts focus back where it was opened from (its row by default). On phones and tablets the
+// project is a full page; Esc goes back to all projects there too, like the pane, and focus returns to the opener.
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented || paneName === null || document.querySelector("dialog[open]")) return;
+  if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
   if (document.activeElement?.matches("input, select, textarea")) return;
+  if (paneName === null) {
+    if (document.body.dataset.view === "project") closeDetail();
+    return;
+  }
   const name = paneName;
-  [...document.querySelectorAll<HTMLElement>("a.lg-name")].find((a) => a.dataset.vp === name)?.focus();
+  (takePaneOpener(name) ?? [...document.querySelectorAll<HTMLElement>("a.lg-name")].find((a) => a.dataset.vp === name))?.focus();
   closeDetail();
 });

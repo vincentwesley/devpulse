@@ -1,0 +1,83 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import commits from "./fixtures/commits.json" with { type: "json" };
+import heatmap from "./fixtures/heatmap.json" with { type: "json" };
+import posts from "./fixtures/posts.json" with { type: "json" };
+import languages from "./fixtures/languages.json" with { type: "json" };
+import projects from "./fixtures/projects.json" with { type: "json" };
+import stats from "./fixtures/stats.json" with { type: "json" };
+import status from "./fixtures/status.json" with { type: "json" };
+
+// The `?` help and the README's keyboard line list the same keys, and every key in the help does what it says.
+// (j / k / f and Esc on the pane and the phone page are also covered in hub.spec.ts and mobile.spec.ts.)
+test.use({ serviceWorkers: "block" });
+
+const bodies: Record<string, unknown> = { projects, heatmap, commits, posts, stats, languages, status };
+async function open(page: Page) {
+  await page.route("**/api/*", (r) => r.fulfill({ json: bodies[new URL(r.request().url()).pathname.split("/").pop()!] ?? [] }));
+  await page.goto("/");
+  await expect(page.locator(".proj")).not.toHaveCount(0);
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+}
+const pal = (page: Page) => page.locator("dialog.pal");
+const README = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+
+test("help lists every key, and the README's keyboard line names the same ones", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("?");
+  const keys = await pal(page).locator(".pal__keys dt").allTextContents();
+  expect(keys).toEqual(["/ or Ctrl+K (⌘K on a Mac)", "?", "Up / Down", "j / k", "f", "Enter", "Arrow keys, Home / End", "Esc"]);
+  const line = README.split("\n").find((l) => l.startsWith("Keyboard:"))!;
+  for (const k of ["`/`", "Ctrl/Cmd+K", "`?`", "Up/Down", "`j`/`k`", "`f`", "Enter", "arrow keys", "Home/End", "Esc"]) expect(line).toContain(k);
+  await page.keyboard.press("Escape");
+  await expect(pal(page)).toBeHidden();
+});
+
+test("palette keys: / and ⌘K open it, Up / Down move, Enter runs the result, Esc closes", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("/");
+  await expect(pal(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(pal(page)).toBeHidden();
+  await page.keyboard.press("Meta+k");
+  await expect(pal(page)).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await expect(pal(page).getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowUp");
+  await expect(pal(page).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.type("toggle theme");
+  await page.keyboard.press("Enter");
+  await expect(pal(page)).toBeHidden();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+test("chart keys: arrows and Home / End in the contributions and uptime charts", async ({ page }) => {
+  await open(page);
+  const cells = page.locator("#tile-contrib .heat rect");
+  const n = await cells.count();
+  await cells.last().focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(cells.nth(n - 2)).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(cells.nth(n - 9)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(cells.first()).toBeFocused();
+  await expect(cells.first()).toHaveAttribute("tabindex", "0");
+  await page.keyboard.press("End");
+  await expect(cells.last()).toBeFocused();
+  await expect(cells.first()).toHaveAttribute("tabindex", "-1");
+
+  const strip = page.locator("#status .st__bars").filter({ has: page.locator(".st__bar") }).first();
+  const bars = strip.locator(".st__bar");
+  const m = await bars.count();
+  expect(m).toBeGreaterThan(1);
+  await bars.last().focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(bars.nth(m - 2)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(bars.first()).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(bars.nth(1)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(bars.last()).toBeFocused();
+});

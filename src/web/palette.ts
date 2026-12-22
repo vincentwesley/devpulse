@@ -1,7 +1,7 @@
 ﻿import "./palette.css";
 import { add, el, type Project } from "./api";
 import { rankBy } from "./hubutil";
-import { navigate } from "./nav";
+import { focusPaneTitle, navigate } from "./nav";
 import { statusSummary } from "./shell";
 import { toProjectPath } from "./urlstate";
 
@@ -11,8 +11,9 @@ const SECTIONS: [string, string][] = [
   ["bento", "Overview"], ["projects", "Projects"], ["activity", "Activity"], ["status", "Uptime"], ["posts", "Latest posts"],
 ];
 const SHORTCUTS: [string, string][] = [
-  ["/ or Ctrl+K", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
-  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"], ["Esc", "Close"],
+  ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
+  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"],
+  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane or project page"],
 ];
 
 let projects: Project[] = [];
@@ -32,7 +33,7 @@ export const setPaletteProjects = (p: Project[]) => { projects = p; };
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function items(): Item[] {
-  const out: Item[] = projects.map((p) => ({ label: p.name, group: "Project", run: () => navigate(toProjectPath(p.name)) }));
+  const out: Item[] = projects.map((p) => ({ label: p.name, group: "Project", run: () => { navigate(toProjectPath(p.name)); focusPaneTitle(); } }));
   for (const [id, label] of SECTIONS)
     if (document.getElementById(id) && !document.getElementById(id)!.hidden)
       out.push({ label, group: "Section", run: () => { if (document.body.dataset.view) navigate("/"); document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); } });

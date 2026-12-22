@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "devpulse",
   "main": "src/worker/index.ts",
+  // Runs before every `wrangler deploy` and `wrangler dev`, so the assets in dist/ are always fresh (dist/ is not in git).
+  "build": { "command": "npm run build" },
   "compatibility_date": "2026-10-19",
   // No SPA fallback: unknown paths get a plain 404.
   "assets": { "directory": "dist", "binding": "ASSETS" },

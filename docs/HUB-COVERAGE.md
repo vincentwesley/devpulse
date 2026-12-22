@@ -2,6 +2,33 @@
 
 Which public repos the hub lists can show a stage, read from the `## Status` block in each repo's progress notes on its default branch.
 
+## Recheck on 22 Dec 2026 (live hub, after the 22 Dec deploy)
+
+Method: the live `/api/health` at 10:55 PM SGT, plus a fresh read of every listed repo's default branch and open PR heads (`.devpulse.json`, `docs/next-session.md` or `docs/prompts/next-session.md`, `README.md`) through this repo's own `parseStage`, `parseShowcase` and `readmeExcerpt`. Live sites from the Cloudflare Pages project list (read only). Nothing private was read.
+
+- Listed: 21 repos (not capped). Hidden on purpose: DueReminder, access-ease, sg-rail (`HIDDEN_REPOS`) and the profile README repo.
+- Blurb: 21 of 21 (`gaps.noBlurb` empty).
+- Stage: 15 of 21 (was 3 on 21 Dec). `gaps.staleStage` empty.
+- Cover picture: 10 of 21 on default branches, 5 more waiting in open PRs.
+- Live link: 9 repos have a GitHub Website field. 4 more are live on Cloudflare Pages with no Website field, so the hub showed no link and never checked them: raftkeep, lenia-atlas, circuit-and-cpu-sim, editelier. From this branch on, a repo can name its site in `.devpulse.json` `showcase.site` (README, "Project showcase").
+
+| Repo | Stage on main | What closes the gap |
+|---|---|---|
+| black-hole | none | docs PR #11 (Shipped, cover) |
+| clearslip | none | #4 carries a Status block (In review); no `.devpulse.json` anywhere |
+| safe-regex | none | docs PR #8 (Shipped, cover) |
+| sdf-forge | none | docs PR #22 (Shipped, cover) |
+| sg-time-machine | none | #21 carries a Status block (Shipped); no `.devpulse.json` anywhere |
+| squeeze | none | docs PR #13 (In review, cover) |
+| tldr-panel | In review (2026-12-11) | cover waits in docs PR #13 |
+| MetaLensVGC, editelier, koi-pond, raftkeep | yes | no cover picture on any branch (raftkeep and editelier are live, so a screenshot of the live page would do) |
+
+Stage against the tracker's Status column (Vin's Projects): every listed repo matches except DevPulse and MossPDF (tracker Shipped, notes In review) and Circuit & CPU Sim (tracker Building, notes In review). The notes say In review whenever a PR waits on Vin, even for a live project; that is the repos' convention, so it was left as is.
+
+The 21 Dec audit below is kept as it was.
+
+## 21 Dec audit
+
 Audit date: 2026-12-21. Method: GitHub search listed the 25 public repos of `vincentwesley`. The audit read `docs/next-session.md`, and `docs/prompts/next-session.md` where the first file is missing, from each repo's default branch. Each file went through this branch's `parseStage` and `isEligible`, the code the sync runs. Every branch of every public repo was also scanned for Status blocks, to find formats the parser missed. Nothing private was read.
 
 ## Summary

@@ -50,7 +50,7 @@ const COLS: Col[] = [
   { key: "active", label: "Last push", cls: "c-push" },
   { key: "uptime", label: "Uptime 30d", cls: "c-up" },
 ];
-const SORTS: [Sort, string][] = [["active", "Last push"], ["name", "Name"], ["status", "Status"], ["lang", "Language"], ["ci", "CI"], ["uptime", "Uptime"]];
+const SORTS: [Sort, string][] = [["showcase", "Showcase"], ["active", "Last push"], ["name", "Name"], ["status", "Status"], ["lang", "Language"], ["ci", "CI"], ["uptime", "Uptime"]];
 const sortAria =(k: Sort): "ascending" | "descending" => (k === "active" ? "descending" : "ascending");
 
 function row(p: Project, st: Status | null, bad: Set<string>) {
@@ -172,7 +172,7 @@ function build(ps: Project[]) {
       const k = c.key;
       const b = el("button", "", "lg-sort", { type: "button" });
       add(b, el("span", c.label), icon("sort", 12));
-      b.addEventListener("click", () => { view.sort = view.sort === k ? "active" : k; paint(); });
+      b.addEventListener("click", () => { view.sort = view.sort === k ? "showcase" : k; paint(); });
       add(th, b);
       ths.set(k, th);
     } else add(th, c.label);
@@ -197,7 +197,7 @@ function build(ps: Project[]) {
     open(e, tr.dataset.name);
   });
 
-  const active = () => Boolean(view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "active");
+  const active = () => Boolean(view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
   const syncLangs = () => {
     const langs = [...new Set(cur.ps.map((p) => p.language).filter(Boolean) as string[])].sort();
     if (view.lang && !langs.includes(view.lang)) langs.push(view.lang);
@@ -213,7 +213,7 @@ function build(ps: Project[]) {
     // A column nobody has data for is dropped instead of showing a dash on every row.
     table.classList.toggle("no-spark", !all.some((p) => p.codeFreq?.length));
     table.classList.toggle("no-up", !all.some((p) => uptimeCell(p, status)));
-    ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "active";
+    ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "showcase";
     for (const p of list) {
       const tr = row(p, status, bad);
       tr.dataset.name = p.name;
@@ -230,7 +230,7 @@ function build(ps: Project[]) {
     for (const [k, th] of ths) th.setAttribute("aria-sort", view.sort === k ? sortAria(k) : "none");
     for (const [k, { b, n }] of chipEls) {
       b.setAttribute("aria-pressed", String(view.status === k));
-      n.textContent = String(sortFilter(all, "active", view.lang, k, view.q, view.topic, bad).length);
+      n.textContent = String(sortFilter(all, "showcase", view.lang, k, view.q, view.topic, bad).length);
     }
     topicBtn.hidden = !view.topic;
     topicBtn.textContent = `Topic: ${view.topic} ✕`;

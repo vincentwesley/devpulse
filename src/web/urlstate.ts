@@ -1,10 +1,10 @@
 import type { Sort, StatusFilter } from "./hubutil";
 
 export interface UrlState { q: string; sort: Sort; lang: string; status: StatusFilter; topic: string; p: string }
-const SORTS: Sort[] = ["active", "stars", "name", "status", "lang", "ci", "uptime"];
+const SORTS: Sort[] = ["showcase", "active", "stars", "name", "status", "lang", "ci", "uptime"];
 const STATUSES: StatusFilter[] = ["all", "live", "failing", "wip"];
 const LEGACY_STATUS: Record<string, StatusFilter> = { up: "live", down: "failing" }; // old ?status=up|down links
-export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "active", lang: "", status: "all", topic: "" };
+export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "showcase", lang: "", status: "all", topic: "" };
 
 const dec = (s: string) => {
   try { return decodeURIComponent(s); } catch { return ""; }
@@ -16,7 +16,7 @@ export function parseUrl(search: string, hash: string): UrlState {
   const sort = u.get("sort") as Sort, raw = u.get("status") ?? "", status = (LEGACY_STATUS[raw] ?? raw) as StatusFilter;
   return {
     q: (u.get("q") ?? "").slice(0, 100),
-    sort: SORTS.includes(sort) ? sort : "active",
+    sort: SORTS.includes(sort) ? sort : "showcase",
     lang: (u.get("lang") ?? "").slice(0, 60),
     status: STATUSES.includes(status) ? status : "all",
     topic: (u.get("topic") ?? "").slice(0, 60),
@@ -27,7 +27,7 @@ export function parseUrl(search: string, hash: string): UrlState {
 export function toSearch(s: Omit<UrlState, "p">): string {
   const u = new URLSearchParams();
   if (s.q) u.set("q", s.q);
-  if (s.sort !== "active") u.set("sort", s.sort);
+  if (s.sort !== "showcase") u.set("sort", s.sort);
   if (s.lang) u.set("lang", s.lang);
   if (s.status !== "all") u.set("status", s.status);
   if (s.topic) u.set("topic", s.topic);

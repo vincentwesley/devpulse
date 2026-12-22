@@ -9,11 +9,12 @@ describe("url state", () => {
     expect(parseUrl("?status=wip&sort=uptime", "")).toMatchObject({ status: "wip", sort: "uptime" });
   });
   it("falls back on junk", () => {
-    expect(parseUrl("?sort=zzz&status=nope", "#p/%E0%A4%A")).toMatchObject({ sort: "active", status: "all", p: "" });
+    expect(parseUrl("?sort=zzz&status=nope", "#p/%E0%A4%A")).toMatchObject({ sort: "showcase", status: "all", p: "" });
     expect(parseUrl("", "#projects").p).toBe("");
   });
   it("round-trips and omits defaults", () => {
-    expect(toSearch({ q: "", sort: "active", lang: "", status: "all", topic: "" })).toBe("");
+    expect(toSearch({ q: "", sort: "showcase", lang: "", status: "all", topic: "" })).toBe("");
+    expect(toSearch({ q: "", sort: "active", lang: "", status: "all", topic: "" })).toBe("?sort=active"); // Last push is no longer the default
     const v = { q: "a b", sort: "name" as const, lang: "C++", status: "failing" as const, topic: "x" };
     const { p, ...back } = parseUrl(toSearch(v), toHash("My App"));
     expect(back).toEqual(v);

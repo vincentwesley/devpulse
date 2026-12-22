@@ -47,7 +47,10 @@ test("ledger: real table, default order, columns", async ({ page }) => {
 test("sort: headers toggle aria-sort and order", async ({ page }) => {
   await open(page);
   const th = (n: string) => page.getByRole("columnheader", { name: n });
+  await expect(th("Last push")).toHaveAttribute("aria-sort", "none"); // the default is the showcase order, no column
+  await th("Last push").getByRole("button").click();
   await expect(th("Last push")).toHaveAttribute("aria-sort", "descending");
+  expect(page.url()).toContain("sort=active");
   await th("Project").getByRole("button").click();
   expect(await names(page)).toEqual(["Alpha", "Beta <b>x</b>", "Gamma", "NoSite"]);
   await expect(th("Project")).toHaveAttribute("aria-sort", "ascending");

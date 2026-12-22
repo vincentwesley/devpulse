@@ -34,7 +34,8 @@ export const HEATMAP_DAYS = 365;
 // Scrapped projects the hub never shows (matched on the repo name, any case). Their repos and data are left alone.
 // The `devpulse-ignore` topic does the same per repo; this list is for repos we'd rather not touch.
 // sg-rail, access-ease and gfx-kit: scrapped by Vin on 2026-12-12 (tracker rows OSS-10, EXT-11, FND-08 are in the Recycle Bin).
-export const HIDDEN_REPOS: readonly string[] = ["duereminder", "paddyfield", "synthwave-drive", "sg-rail", "access-ease", "gfx-kit"];
+// composition-coach: showcase tier "Hidden" in the tracker (Vin, 2026-12-22: not published at all). It is private today; this keeps it off if that changes.
+export const HIDDEN_REPOS: readonly string[] = ["duereminder", "paddyfield", "synthwave-drive", "sg-rail", "access-ease", "gfx-kit", "composition-coach"];
 // A project whose `## Status` "Updated" date is this many days older than its newest default-branch commit is listed in
 // /api/health `gaps.staleStage`: code moved on but the progress notes (and so the hub's stage) didn't.
 export const STALE_STAGE_DAYS = 14;

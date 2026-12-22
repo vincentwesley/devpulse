@@ -9,7 +9,7 @@ Method: the live `/api/health` at 10:55 PM SGT, plus a fresh read of every liste
 - Listed: 21 repos (not capped). Hidden on purpose: DueReminder, access-ease, sg-rail (`HIDDEN_REPOS`) and the profile README repo.
 - Blurb: 21 of 21 (`gaps.noBlurb` empty).
 - Stage: 15 of 21 (was 3 on 21 Dec). `gaps.staleStage` empty.
-- Cover picture: 10 of 21 on default branches. With this branch's README fallback, 15 (black-hole, safe-regex, sdf-forge, squeeze and tldr-panel take their README's first picture). Still none: MetaLensVGC, clearslip, raftkeep, sg-time-machine (no picture in the README), editelier (editelier #15) and koi-pond (koi-pond #7).
+- Cover picture: 10 of 21 on default branches. With this branch's README fallback, 15 (black-hole, safe-regex, sdf-forge, squeeze and tldr-panel take their README's first picture). Each of those five README pictures was checked on 23 Dec: the file is in the repo and under the 2 MB cap of `/img/`. Still none: MetaLensVGC and sg-time-machine (no picture in the README), clearslip (being unpublished), and three that wait on a draft: editelier #15, koi-pond #7 and raftkeep #7 (a 1280 px shot of raftkeep.pages.dev).
 - Live link: 9 repos have a GitHub Website field. 4 more are live on Cloudflare Pages with no Website field, so the hub showed no link and never checked them: raftkeep, lenia-atlas, circuit-and-cpu-sim, editelier. From this branch on, a repo can name its site in `.devpulse.json` `showcase.site` (README, "Project showcase").
 
 | Repo | Stage on main | What closes the gap |
@@ -21,7 +21,7 @@ Method: the live `/api/health` at 10:55 PM SGT, plus a fresh read of every liste
 | sg-time-machine | none | #21 carries a Status block (Shipped); no `.devpulse.json` anywhere |
 | squeeze | none | docs PR #13 (In review, cover) |
 | tldr-panel | In review (2026-12-11) | cover waits in docs PR #13 |
-| MetaLensVGC, editelier, koi-pond, raftkeep | yes | no cover picture on any branch (raftkeep and editelier are live, so a screenshot of the live page would do) |
+| MetaLensVGC, editelier, koi-pond, raftkeep | yes | covers wait in editelier #15, koi-pond #7 and raftkeep #7; MetaLensVGC has none yet (a shot of its live page would do) |
 
 Stage against the tracker's Status column (Vin's Projects): every listed repo matches except DevPulse and MossPDF (tracker Shipped, notes In review) and Circuit & CPU Sim (tracker Building, notes In review). The notes say In review whenever a PR waits on Vin, even for a live project; that is the repos' convention, so it was left as is.
 

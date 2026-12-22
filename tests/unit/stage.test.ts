@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../../src/worker/api";
 import { blobsQuery, syncGithub, wantedFiles } from "../../src/worker/github";
-import { extraFromRow, extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseShowcase, parseStage, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
+import { extraFromRow, extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseShowcase, parseStage, readmeImage, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
 import { blobsData, listNode } from "./_gql";
 import { hubGapsOf } from "../../src/worker/lib/jobs";
 import type { Env } from "../../src/worker/env";
@@ -326,5 +326,41 @@ describe("showcase.site (live site from .devpulse.json)", () => {
     expect(extraFromRow({ ...row, url: "https://kept.pages.dev" }).showcase.site).toBe("https://kept.pages.dev");
     expect(extraFromRow({ ...row, url: null }).showcase.site).toBeNull();
     expect(extraFromRow({ ...row, url: "ftp://nope" }).showcase.site).toBeNull();
+  });
+});
+
+describe("cover from the README (when .devpulse.json names none)", () => {
+  it("takes the first picture the README shows from its own repo, a still one before a GIF", () => {
+    expect(readmeImage("# X\n\n![Demo](docs/demo.gif)\n\n![Shot](./docs/shot.png)\n")).toBe("docs/shot.png");
+    expect(readmeImage("![Demo](docs/demo.gif)")).toBe("docs/demo.gif"); // only a GIF: use it
+    expect(readmeImage('<p align="center"><img width="600" src="docs/img/hero.jpg" alt="x"></p>')).toBe("docs/img/hero.jpg");
+    expect(readmeImage('![a](<docs/a b.png>) ![t](docs/t.webp "title") ![q](docs/q.png?raw=true#x)')).toBe("docs/t.webp");
+    expect(readmeImage("![q](docs/q.png?raw=true)")).toBe("docs/q.png");
+  });
+  it("skips other sites, SVG, paths that leave the repo, code blocks and comments", () => {
+    const md = [
+      "[![CI](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)](https://github.com/o/r/actions)",
+      "![bench](bench/results.svg)", "![up](../other/x.png)", "![abs](/docs/x.png)", "![data](data:image/png;base64,AAAA)",
+      "![remote](https://user-images.githubusercontent.com/1/x.png)", "![proto](//cdn.example/x.png)",
+      "```md", "![in code](docs/code.png)", "```", "<!-- ![hidden](docs/hidden.png)", "still hidden ![h2](docs/h2.png) -->",
+      "![real](docs/real.png)",
+    ].join("\n");
+    expect(readmeImage(md)).toBe("docs/real.png");
+    expect(readmeImage("no pictures here")).toBeNull();
+    expect(readmeImage(null)).toBeNull();
+  });
+  it("feeds the cover, and .devpulse.json still wins", () => {
+    expect(extraFromText(null, "![s](docs/s.png)", null).showcase.image).toBe("docs/s.png");
+    expect(extraFromText(JSON.stringify({ showcase: { image: "docs/own.jpg" } }), "![s](docs/s.png)", null).showcase.image).toBe("docs/own.jpg");
+    const { pub } = map([node("pic", { readme: { text: "# Pic\n\n![s](docs/s.png)\n" } }), node("none")]);
+    expect(pub.map((p) => [p.name, p.showcase.image])).toEqual([["pic", "docs/s.png"], ["none", null]]);
+    expect(hubGaps(pub).noCover).toEqual(["none"]);
+  });
+  it("stays fast on a hostile README (the cron has 10 ms of CPU)", () => {
+    for (const md of ["![".repeat(16_000), "<img ".repeat(6_000), "<!--".repeat(8_000), "```\n".repeat(8_000), `![a](${"x".repeat(32_000)}`, `${"![".repeat(500)}](docs/x.png)\n`.repeat(30)]) {
+      const t = performance.now();
+      readmeImage(md);
+      expect(performance.now() - t).toBeLessThan(50); // generous for slow CI machines; about 1 ms here
+    }
   });
 });

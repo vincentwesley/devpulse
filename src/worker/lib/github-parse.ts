@@ -105,6 +105,62 @@ const IMAGE = /^[A-Za-z0-9._/-]{1,200}\.(png|jpe?g|webp|gif)$/;
 const CTRL = /[\x00-\x1F\x7F]/;
 const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) ? v.trim() : null);
 
+/** A repo-relative picture path the /img route may serve (png, jpeg, webp or gif; no "..", "." or leading "/"), else null. */
+export function imagePath(v: unknown): string | null {
+  const img = typeof v === "string" ? v : "";
+  return IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".") ? img : null;
+}
+
+const README_IMAGES = 32 * 1024, LINE_MAX = 2000;
+/** The first picture a README shows from its own repo, as a cover when .devpulse.json names none. Markdown `![..](path)`
+ *  and HTML `<img src="path">`, outside code fences and comments; links to other sites (badges, user-attachments) are skipped,
+ *  "./" is dropped, and a still picture wins over a GIF (demo GIFs are often past the /img route's 2 MB cap). */
+export function readmeImage(md: string | null | undefined): string | null {
+  if (!md) return null;
+  // One pass over the lines (this runs inside the cron's 10 ms CPU budget): drop fenced code and HTML comments.
+  const keep: string[] = [];
+  let fence: string | null = null, comment = false;
+  for (let line of md.slice(0, README_IMAGES).split(/\r?\n/)) {
+    const f = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (!comment && f) { fence = fence ? (fence === f ? null : fence) : f; continue; }
+    if (fence) continue;
+    let out = "";
+    while (line) {
+      if (comment) { const e = line.indexOf("-->"); if (e < 0) { line = ""; break; } comment = false; line = line.slice(e + 3); continue; }
+      const b = line.indexOf("<!--");
+      if (b < 0) { out += line; break; }
+      out += line.slice(0, b); comment = true; line = line.slice(b + 4);
+    }
+    keep.push(out);
+  }
+  // indexOf scans, no regex over the whole text, so even a hostile README stays linear.
+  const found: string[] = [];
+  const add = (raw: string) => {
+    const t = raw.trim().replace(/^<|>$/g, "").split(/\s/)[0] ?? "";
+    if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(t)) return; // another site, or a data: URL
+    const p = imagePath(t.replace(/^(\.\/)+/, "").split(/[?#]/)[0]);
+    if (p) found.push(p);
+  };
+  for (const full of keep) {
+    const line = full.slice(0, LINE_MAX);
+    for (let i = line.indexOf("!["); i >= 0; ) {
+      const close = line.indexOf("](", i + 2);
+      if (close < 0) break;
+      if (close - i > 302) { i = line.indexOf("![", close - 302); continue; } // alt text over 300 chars: not a picture
+      const end = line.indexOf(")", close + 2);
+      if (end < 0) break;
+      if (end - close <= 400) add(line.slice(close + 2, end));
+      i = line.indexOf("![", end + 1);
+    }
+    for (let i = line.indexOf("<img"); i >= 0; i = line.indexOf("<img", i + 4)) {
+      const tag = line.slice(i, i + 500), gt = tag.indexOf(">");
+      const src = /\ssrc *= *["']([^"']{1,300})["']/i.exec(gt < 0 ? tag : tag.slice(0, gt))?.[1];
+      if (src) add(src);
+    }
+  }
+  return found.find((p) => !/\.gif$/i.test(p)) ?? found[0] ?? null;
+}
+
 /** An https URL of at most 300 chars with no control characters and no credentials, trimmed; else null. */
 export function httpsUrl(v: unknown): string | null {
   const url = typeof v === "string" ? v.trim() : "";
@@ -121,8 +177,7 @@ export function parseShowcase(text: string): Showcase {
     if (!s || typeof s !== "object" || Array.isArray(s)) return out;
     out.featured = s.featured === true;
     out.tagline = str(s.tagline, 140);
-    const img = typeof s.image === "string" ? s.image : "";
-    if (IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".")) out.image = img;
+    out.image = imagePath(s.image);
     out.site = httpsUrl(s.site);
     if (Array.isArray(s.links) && s.links.length <= 5)
       out.links = s.links.flatMap((l: { label?: unknown; url?: unknown } | null) => {
@@ -209,7 +264,9 @@ export type ExtraMap = ReadonlyMap<string, Extra>;
 /** Extra from the files' text (any may be null: missing, too big or not fetched). */
 export function extraFromText(devpulse: string | null | undefined, readme: string | null | undefined, notes: string | null | undefined): Extra {
   const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
-  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), readme: readmeExcerpt(readme), ...parseStage(notes) };
+  const showcase = parseShowcase(dp);
+  if (!showcase.image) showcase.image = readmeImage(readme); // .devpulse.json wins; else the README's first own picture
+  return { deps: dp ? parseDeps(dp) : [], showcase, readme: readmeExcerpt(readme), ...parseStage(notes) };
 }
 export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null; url?: string | null }
 /** Extra from a stored projects row: what the hub showed last time, kept when the files can't be read this sync. */

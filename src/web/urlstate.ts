@@ -1,25 +1,28 @@
 import type { Sort, StatusFilter } from "./hubutil";
+import type { Layout } from "./views";
 
-export interface UrlState { q: string; sort: Sort; lang: string; status: StatusFilter; topic: string; p: string }
+export interface UrlState { q: string; sort: Sort; lang: string; status: StatusFilter; topic: string; layout: Layout; p: string }
 const SORTS: Sort[] = ["showcase", "active", "stars", "name", "status", "lang", "ci", "uptime"];
 const STATUSES: StatusFilter[] = ["all", "live", "failing", "wip"];
+const ALT_LAYOUTS: Layout[] = ["board", "timeline"]; // ?view=; "list" is the default and never written
 const LEGACY_STATUS: Record<string, StatusFilter> = { up: "live", down: "failing" }; // old ?status=up|down links
-export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "showcase", lang: "", status: "all", topic: "" };
+export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "showcase", lang: "", status: "all", topic: "", layout: "list" };
 
 const dec = (s: string) => {
   try { return decodeURIComponent(s); } catch { return ""; }
 };
 
-/** Parse `?q=&sort=&lang=&status=&topic=` and the legacy `#p/<name>` hash; invalid values fall back to defaults. */
+/** Parse `?q=&sort=&lang=&status=&topic=&view=` and the legacy `#p/<name>` hash; invalid values fall back to defaults. */
 export function parseUrl(search: string, hash: string): UrlState {
   const u = new URLSearchParams(search);
-  const sort = u.get("sort") as Sort, raw = u.get("status") ?? "", status = (LEGACY_STATUS[raw] ?? raw) as StatusFilter;
+  const sort = u.get("sort") as Sort, layout = u.get("view") as Layout, raw = u.get("status") ?? "", status = (LEGACY_STATUS[raw] ?? raw) as StatusFilter;
   return {
     q: (u.get("q") ?? "").slice(0, 100),
     sort: SORTS.includes(sort) ? sort : "showcase",
     lang: (u.get("lang") ?? "").slice(0, 60),
     status: STATUSES.includes(status) ? status : "all",
     topic: (u.get("topic") ?? "").slice(0, 60),
+    layout: ALT_LAYOUTS.includes(layout) ? layout : "list",
     p: hash.startsWith("#p/") ? dec(hash.slice(3)).slice(0, 120) : "",
   };
 }
@@ -31,6 +34,7 @@ export function toSearch(s: Omit<UrlState, "p">): string {
   if (s.lang) u.set("lang", s.lang);
   if (s.status !== "all") u.set("status", s.status);
   if (s.topic) u.set("topic", s.topic);
+  if (s.layout !== "list") u.set("view", s.layout);
   const str = u.toString();
   return str ? `?${str}` : "";
 }

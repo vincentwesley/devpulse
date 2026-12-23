@@ -1,0 +1,93 @@
+/* Board and Timeline views of the project list (views.ts). Tokens only; hover under (hover:hover); motion gated. */
+
+/* ---- view switch (in the ledger toolbar) ---- */
+.lg-views { display: flex; gap: 0; }
+.lg-views .lg-chip + .lg-chip { margin-left: -1px; }
+.lg-views .lg-chip[aria-pressed="true"] { position: relative; z-index: 1; }
+.lg-table[hidden], .lg-alt[hidden] { display: none; }
+/* Board and Timeline have no column headers: the Sort select shows at every width */
+.lg--alt .lg-sortsel { display: flex; }
+
+/* ---- board ---- */
+.vw-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--s4); align-items: start; }
+.vw-col { display: grid; gap: var(--s2); min-width: 0; padding-top: var(--s2); border-top: 3px solid var(--vw-c, var(--border-strong)); }
+.vw-col[data-stage="next"], .vw-col[data-stage="planning"] { --vw-c: var(--fx-3); }
+.vw-col[data-stage="building"] { --vw-c: var(--fx-2); }
+.vw-col[data-stage="in-review"] { --vw-c: var(--focus); }
+.vw-col[data-stage="shipped"] { --vw-c: var(--accent); }
+.vw-col[data-stage="paused"], .vw-col[data-stage="none"] { --vw-c: var(--border-strong); }
+.vw-colh { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); margin: 0; font: 400 var(--fs-micro)/1.4 var(--font-label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); }
+.vw-n { font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); letter-spacing: 0; }
+.vw-cards, .vw-rows { list-style: none; margin: 0; padding: 0; }
+.vw-cards { display: grid; gap: var(--s2); }
+.vw-card { position: relative; display: grid; gap: var(--s2); min-width: 0; padding: var(--s3); background: var(--bg); border: var(--rule-strong); cursor: pointer; transition: border-color 160ms var(--ease-out), transform 260ms var(--ease-spring, var(--ease-out)), box-shadow 260ms var(--ease-out); }
+.vw-card[data-sel] { background: var(--select); border-color: var(--wip); }
+@media (hover: hover) {
+  .vw-card:hover { border-color: var(--accent); transform: translate(-2px, -2px); box-shadow: 2px 2px 0 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+}
+.vw-top { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.vw-top .dp-status { flex: none; }
+.vw-top .lg-new { margin-left: auto; }
+/* the name link covers its card or row: the whole thing is one tap target (44px+ in every layout) */
+.vw-card .lg-name, .vw-row .lg-name { position: static; padding: 0; margin: 0; min-width: 0; line-height: 1.4; }
+.vw-card .lg-name::after { content: ""; position: absolute; inset: 0; }
+.vw-blurb { margin: 0; color: var(--fg-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vw-meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin: 0; }
+.vw-lang { display: inline-flex; align-items: center; }
+.vw-rel { padding: 0 var(--s1); border: var(--rule); }
+
+/* ---- timeline ---- */
+.vw-tl { --who: 15rem; display: grid; gap: var(--s1); }
+.vw-axis, .vw-row { display: grid; grid-template-columns: var(--who) minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
+.vw-ticks { position: relative; height: 1.5rem; border-bottom: var(--rule); }
+.vw-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); white-space: nowrap; }
+.vw-tick::after { content: ""; position: absolute; left: 50%; bottom: -4px; height: 4px; border-left: var(--rule-strong); }
+.vw-tick:first-child { transform: none; }
+.vw-tick:first-child::after { left: 0; }
+.vw-row { position: relative; min-height: 44px; border-bottom: var(--rule); cursor: pointer; }
+.vw-row[data-sel] { background: var(--select); }
+@media (hover: hover) { .vw-row:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); } .vw-row:hover .vw-bar { filter: brightness(1.2); } }
+.vw-row .lg-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vw-row .lg-name::after { content: ""; position: absolute; inset: 0; }
+.vw-who { display: grid; min-width: 0; padding-block: var(--s1); }
+.vw-when { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vw-track { position: relative; height: 1.25rem; background-image: linear-gradient(var(--fg-muted), var(--fg-muted)); background-size: 1px 100%; background-repeat: no-repeat; background-position: var(--now) 0; }
+.vw-bar { position: absolute; top: 50%; height: 10px; margin-top: -5px; background: color-mix(in srgb, var(--c, var(--accent)) 75%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c, var(--accent)) 85%, var(--fg)); transform-origin: left center; }
+.vw-bar.is-active { background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--accent)) 75%, var(--bg)) 70%, var(--c, var(--accent))); }
+.vw-bar.is-active::after { content: ""; position: absolute; right: -3px; top: 50%; width: 6px; height: 6px; margin-top: -3px; background: var(--firefly); box-shadow: 0 0 8px var(--firefly); }
+.vw-relmark { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; background: var(--fg); border: 1px solid var(--bg); transform: rotate(45deg); pointer-events: none; }
+.vw-key { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: var(--s2) 0 0; }
+.vw-k::before { content: ""; display: inline-block; vertical-align: -1px; margin-right: var(--s2); }
+.vw-k--bar::before { width: 1.4rem; height: 8px; background: color-mix(in srgb, var(--accent) 75%, var(--bg)); }
+.vw-k--rel::before { width: 8px; height: 8px; background: var(--fg); transform: rotate(45deg); }
+.vw-k--now::before { width: 1px; height: 0.9rem; vertical-align: -3px; background: var(--fg-muted); }
+
+/* narrow list (phone, or the pane open beside it): the name sits above its track */
+@container (max-width: 600px) {
+  .vw-axis { grid-template-columns: minmax(0, 1fr); }
+  .vw-axis > span:first-child { display: none; }
+  .vw-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--s1); padding-block: var(--s2); }
+  .vw-who { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s2); padding: 0; }
+  .vw-row .lg-name { line-height: 1.6; }
+  .vw-board { grid-template-columns: minmax(0, 1fr); }
+  .vw-tick--minor, .vw-mo { font-size: 0; } /* a minor tick keeps its notch, drops its label; "Jan 2025" reads "2025" */
+}
+
+/* ---- motion: a view switch only (never on a filter or a refresh) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .vw-enter .vw-card, .vw-enter .vw-row { animation: vw-in 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 28ms); }
+  .vw-enter .vw-bar { animation: vw-grow 700ms var(--ease-spring, var(--ease-out)) both; animation-delay: calc(120ms + var(--i, 0) * 28ms); }
+  .vw-enter .vw-relmark { animation: vw-pop 360ms var(--ease-out) both; animation-delay: calc(500ms + var(--i, 0) * 28ms); }
+}
+@keyframes vw-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes vw-grow { from { transform: scaleX(0); } }
+@keyframes vw-pop { from { opacity: 0; transform: rotate(45deg) scale(0); } }
+
+@media (forced-colors: active) {
+  .vw-bar, .vw-relmark, .vw-k::before, .vw-col { forced-color-adjust: none; }
+  .vw-card[data-sel], .vw-row[data-sel] { outline: 2px solid Highlight; }
+}
+@media print {
+  .lg-views { display: none; }
+  .vw-card { break-inside: avoid; }
+}

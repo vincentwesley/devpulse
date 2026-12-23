@@ -26,9 +26,9 @@ test("help lists every key, and the README's keyboard line names the same ones",
   await open(page);
   await page.keyboard.press("?");
   const keys = await pal(page).locator(".pal__keys dt").allTextContents();
-  expect(keys).toEqual(["/ or Ctrl+K (⌘K on a Mac)", "?", "Up / Down", "j / k", "f", "Enter", "Arrow keys, Home / End", "Esc"]);
+  expect(keys).toEqual(["/ or Ctrl+K (⌘K on a Mac)", "?", "Up / Down", "j / k", "f", "v", "Enter", "Arrow keys, Home / End", "Esc"]);
   const line = README.split("\n").find((l) => l.startsWith("Keyboard:"))!;
-  for (const k of ["`/`", "Ctrl/Cmd+K", "`?`", "Up/Down", "`j`/`k`", "`f`", "Enter", "arrow keys", "Home/End", "Esc"]) expect(line).toContain(k);
+  for (const k of ["`/`", "Ctrl/Cmd+K", "`?`", "Up/Down", "`j`/`k`", "`f`", "`v`", "Enter", "arrow keys", "Home/End", "Esc"]) expect(line).toContain(k);
   await page.keyboard.press("Escape");
   await expect(pal(page)).toBeHidden();
 });

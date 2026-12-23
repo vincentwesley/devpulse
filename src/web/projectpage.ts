@@ -1,7 +1,7 @@
 import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
-import { commitsFor, openIncidentRepos, siteFor } from "./hubutil";
-import { closeDetail, navigate, navLink, setRouteHandler, takePaneOpener, wide } from "./nav";
-import { markSelected, showTopic, toggleTopic, topicNow } from "./projects";
+import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
+import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
+import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
 import { parseProjectPath, parseUrl, toProjectPath } from "./urlstate";
 
 const TITLE = "DevPulse";
@@ -44,8 +44,31 @@ export function setStatus(res: Res<Status>) {
   renderRoute();
 }
 
+/** Previous / Next project links, so a visitor can flip through the projects without going back to the list. */
+function stepNav(name: string): HTMLElement | null {
+  const { prev, next } = neighbours(name, listOrder(), ps);
+  if (!prev && !next) return null;
+  const nav = el("nav", "", "pp-step", { "aria-label": "Other projects" });
+  const link = (to: string, dir: "prev" | "next") => {
+    const word = dir === "prev" ? "Previous project" : "Next project";
+    const a = el("a", "", `pp-step__a pp-step__a--${dir}`, { href: toProjectPath(to), rel: dir });
+    const lab = el("span", "", "micro"), arrow = el("span", dir === "prev" ? "← " : " →", "", { "aria-hidden": "true" });
+    if (dir === "prev") add(lab, arrow, word); else add(lab, word, arrow);
+    add(a, lab, el("span", to, "pp-step__n")); // its name reads "Next project Gamma": the visible words, in order
+    a.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (wide() && paneName !== null) { openDetail(to); focusPaneTitle(); } // the pane: swap in place, focus its title
+      else navigate(toProjectPath(to)); // the page: a new entry, Back returns; the page focuses its own heading
+    });
+    return a;
+  };
+  add(nav, prev ? link(prev, "prev") : el("span"), next ? link(next, "next") : el("span"));
+  return nav;
+}
+
 /** What the detail shows, so a background refresh only redraws when it changed. */
-const keyOf = (p: Project) => JSON.stringify([p, siteFor(p, status), openIncidentRepos(status).has(p.repo), commitsFor(p, commits).slice(0, 8).map((c) => c.sha)]);
+const keyOf = (p: Project) => JSON.stringify([p, siteFor(p, status), openIncidentRepos(status).has(p.repo), commitsFor(p, commits).slice(0, 8).map((c) => c.sha), neighbours(p.name, listOrder(), ps)]);
 
 const detailOpts = (lvl: 1 | 3) => ({
   lvl, commits, status, topic: topicNow,
@@ -63,7 +86,10 @@ function pageEl(p: Project, d: NonNullable<typeof D>) {
   const root = el("div", "", "pp");
   // A second way back at the end, so a long page on a phone doesn't need a scroll to the top.
   const end = navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end");
-  add(root, back(), d.buildDetail(p, detailOpts(1)), end);
+  add(root, back(), d.buildDetail(p, detailOpts(1)));
+  const step = stepNav(p.name);
+  if (step) add(root, step);
+  add(root, end);
   return root;
 }
 
@@ -146,6 +172,8 @@ function paintPane(name: string, p: Project | undefined) {
   paneKey = key;
   box.removeAttribute("aria-busy");
   box.replaceChildren(D!.buildDetail(p, detailOpts(3)));
+  const step = stepNav(p.name);
+  if (step) add(box.firstElementChild ?? box, step);
   box.hidden = false;
   if (!fresh) return;
   box.scrollTop = 0;

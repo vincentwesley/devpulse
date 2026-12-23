@@ -2,6 +2,7 @@
 import { add, el, type Project } from "./api";
 import { rankBy } from "./hubutil";
 import { focusPaneTitle, navigate } from "./nav";
+import { setLayout } from "./projects";
 import { statusSummary } from "./shell";
 import { toProjectPath } from "./urlstate";
 
@@ -12,7 +13,7 @@ const SECTIONS: [string, string][] = [
 ];
 const SHORTCUTS: [string, string][] = [
   ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
-  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"],
+  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["v", "Show the projects as a list, board or timeline (in turn)"], ["Enter", "Run the selected result"],
   ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane or project page"],
 ];
 
@@ -42,6 +43,7 @@ function items(): Item[] {
     { label: "Copy feed URL", group: "Action", run: () => copy(`${location.origin}/feed.xml`, "Feed URL copied") },
     { label: "Copy status summary", group: "Action", run: () => { const s = statusSummary(); if (s) copy(s, "Status summary copied"); else say("No status yet"); } },
     { label: "Show keyboard shortcuts", group: "Action", run: () => open(true) },
+    ...(["list", "board", "timeline"] as const).map((l): Item => ({ label: `Show projects as a ${l === "board" ? "board by stage" : l}`, group: "Action", run: () => { if (document.body.dataset.view) navigate("/"); setLayout(l); } })),
   );
   return out;
 }

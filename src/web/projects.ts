@@ -1,6 +1,6 @@
 import { create, extent, line } from "d3";
 import "./ledger.css";
-import { add, el, fmtDate, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
+import { add, el, fmtDate, marked, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
 import { icon } from "./icons";
 import { ciOf, dayClass, fmtPct, openIncidentRepos, plural, relTime, rowState, safeColor, siteFor, sortFilter, STATE_TEXT, type Sort, type StatusFilter } from "./hubutil";
 import { focusPaneTitle, navigate, openDetail } from "./nav";
@@ -8,6 +8,7 @@ import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
+import { board, groupByStage, LAYOUTS, timeline, type Layout } from "./views";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
 const { p: _p, ...seed } = parseUrl(location.search, "");
@@ -54,7 +55,7 @@ const COLS: Col[] = [
 const SORTS: [Sort, string][] = [["showcase", "Showcase"], ["active", "Last push"], ["name", "Name"], ["status", "Status"], ["lang", "Language"], ["ci", "CI"], ["uptime", "Uptime"]];
 const sortAria =(k: Sort): "ascending" | "descending" => (k === "active" ? "descending" : "ascending");
 
-function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
+function row(p: Project, st: Status | null, bad: Set<string>, fresh = false, q = "") {
   const tr = el("tr", "", "proj", { role: "row" });
   // "is-empty" cells are hidden on phones: no orphan dashes
   const td = (cls: string, ...kids: (Node | string)[]) => { const c = el("td", "", cls, { role: "cell" }); add(c, ...kids); add(tr, c); return c; };
@@ -62,10 +63,13 @@ function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
   const rs = rowState(p, bad);
   td("c-st", el("span", "", "dp-status", { "data-s": rs }), el("span", STATE_TEXT[rs], "sr-only"));
 
-  const a = el("a", p.name, "lg-name", { href: toProjectPath(p.name) });
+  const a = el("a", "", "lg-name", { href: toProjectPath(p.name) });
+  add(a, marked(p.name, q)); // search matches are highlighted
   a.dataset.vp = p.name;
   const blurb = [p.stage, p.tagline ?? p.description].filter(Boolean).join(" · ");
-  td("c-name", a, ...(blurb ? [el("span", blurb, "lg-tag")] : []));
+  const tag = el("span", "", "lg-tag");
+  add(tag, marked(blurb, q));
+  td("c-name", a, ...(blurb ? [tag] : []));
 
   const lc = p.languages?.find((l) => l.lang === p.language)?.color;
   if (p.language) {
@@ -98,6 +102,7 @@ function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
 let cur: { ps: Project[]; status: Status | null } = { ps: [], status: null };
 let onlyNew = false; // "Show only these" under the last-visit line; this page only, never in the URL
 let selected: string | null = null;
+let order: string[] | null = null; // names in the order the list shows them (board: column by column), for Previous / Next
 let draw: (() => void) | null = null; // redraw the ledger shell, once built
 
 const links = () => [...document.querySelectorAll<HTMLAnchorElement>("#ledger a.lg-name")];
@@ -109,11 +114,13 @@ export function markSelected(name: string | null, scroll = false) {
     const on = a.dataset.vp === name;
     if (on) a.setAttribute("aria-current", "true");
     else a.removeAttribute("aria-current");
-    a.closest("tr")!.toggleAttribute("data-sel", on);
+    a.closest(".proj, .vw-item")!.toggleAttribute("data-sel", on);
     if (on && scroll) a.scrollIntoView({ block: "nearest" });
   }
 }
 export const topicNow = () => view.topic;
+/** Names in the order the list shows them now, or null before it is drawn. */
+export const listOrder = () => order;
 /** Header verdict pill: show only the failing projects and jump to the ledger. */
 export function showFailing() {
   view.status = "failing";
@@ -122,6 +129,12 @@ export function showFailing() {
   document.getElementById("projects")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   document.querySelector<HTMLElement>("#ledger .lg-chip[aria-pressed='true']")?.focus({ preventScroll: true });
 }
+/** Show the list as a table, a board by stage or a timeline (palette, view switch). */
+export function setLayout(l: Layout) {
+  if (setLayoutNow) setLayoutNow(l);
+  else view.layout = l; // list not built yet (a project page opened first): it starts in this view
+}
+let setLayoutNow: ((l: Layout) => void) | null = null;
 /** Toggle a topic filter from the detail pane; returns the active topic. */
 export function toggleTopic(t: string) {
   view.topic = view.topic === t ? "" : t;
@@ -164,7 +177,16 @@ function build(ps: Project[]) {
   for (const [k, label] of SORTS) add(ssel, el("option", label, "", { value: k }));
   const sortBox = el("div", "", "lg-sortsel");
   add(sortBox, el("label", "Sort", "meta", { for: "hub-sort" }), ssel);
-  add(bar, sw, sortBox, chips, lsel, topicBtn, clear, count);
+  // List (the table), Board (by stage) or Timeline: one pressed button, kept in the URL as ?view=
+  const views = el("div", "", "lg-views", { role: "group", "aria-label": "View as" });
+  const viewEls = new Map<Layout, HTMLButtonElement>();
+  for (const [k, label] of LAYOUTS) {
+    const b = el("button", label, "lg-chip", { type: "button", "aria-pressed": "false" });
+    b.addEventListener("click", () => switchTo(k));
+    viewEls.set(k, b);
+    add(views, b);
+  }
+  add(bar, sw, sortBox, chips, lsel, views, topicBtn, clear, count);
 
   const table = el("table", "", "lg-table", { role: "table" });
   add(table, el("caption", "Projects: status, activity, CI and uptime. Column headers sort the list.", "sr-only"));
@@ -193,7 +215,9 @@ function build(ps: Project[]) {
   sinceBtn.addEventListener("click", () => { onlyNew = !onlyNew; redraw(); });
   add(since, sinceMsg, sinceBtn);
   since.hidden = true;
-  add(wrap, since, bar, table);
+  // Board / Timeline: drawn from the same filtered, sorted list as the table.
+  const alt = el("div", "", "lg-alt");
+  add(wrap, since, bar, table, alt);
 
   const open = (e: MouseEvent, name: string) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -201,13 +225,29 @@ function build(ps: Project[]) {
     openDetail(name);
     if (e.detail === 0) focusPaneTitle(); // keyboard: move into the pane (Esc comes back to this row)
   };
-  tbody.addEventListener("click", (e) => {
+  const onRow = (e: MouseEvent) => {
     const t = e.target as Element;
-    const tr = t.closest<HTMLElement>("tr.proj");
+    const tr = t.closest<HTMLElement>(".proj, .vw-item");
     if (!tr?.dataset.name) return;
     if (t.closest("a, button") && !t.closest("a.lg-name")) return;
     open(e, tr.dataset.name);
-  });
+  };
+  tbody.addEventListener("click", onRow);
+  alt.addEventListener("click", onRow);
+  let enterTimer = 0;
+  const switchTo = (k: Layout) => {
+    if (view.layout === k) return;
+    view.layout = k;
+    alt.classList.add("vw-enter"); // cards and bars come in once on a switch, never on a filter or refresh
+    clearTimeout(enterTimer);
+    enterTimer = window.setTimeout(() => alt.classList.remove("vw-enter"), 1600);
+    paint();
+  };
+  setLayoutNow = (k) => {
+    switchTo(k);
+    document.getElementById("projects")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    viewEls.get(k)?.focus({ preventScroll: true });
+  };
 
   const active = () => Boolean(onlyNew || view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
   const visit = thisVisit();
@@ -232,16 +272,26 @@ function build(ps: Project[]) {
     }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("lg-name") ? document.activeElement.dataset.vp : null;
     tbody.replaceChildren();
+    const isList = view.layout === "list";
+    order = (view.layout === "board" ? groupByStage(list).flatMap((c) => c.items) : list).map((p) => p.name);
+    table.hidden = !isList;
+    alt.hidden = isList;
+    wrap.classList.toggle("lg--alt", !isList);
+    for (const [k, b] of viewEls) b.setAttribute("aria-pressed", String(view.layout === k));
+    if (!isList) {
+      const ctx = { status, bad, fresh: ch?.names ?? new Set<string>(), q: view.q };
+      alt.replaceChildren(list.length ? (view.layout === "board" ? board : timeline)(list, ctx) : el("p", "no projects match", "lg-none", { role: "status" }));
+    } else alt.replaceChildren();
     // A column nobody has data for is dropped instead of showing a dash on every row.
     table.classList.toggle("no-spark", !all.some((p) => p.codeFreq?.length));
     table.classList.toggle("no-up", !all.some((p) => uptimeCell(p, status)));
     ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "showcase";
-    for (const p of list) {
-      const tr = row(p, status, bad, !!ch?.names.has(p.name));
+    for (const p of isList ? list : []) {
+      const tr = row(p, status, bad, !!ch?.names.has(p.name), view.q);
       tr.dataset.name = p.name;
       add(tbody, tr);
     }
-    if (!list.length) {
+    if (isList && !list.length) {
       const tr = el("tr", "", "", { role: "row" });
       const c = el("td", "no projects match", "lg-none", { colspan: String(COLS.length), role: "cell" });
       add(tr, c);
@@ -270,7 +320,7 @@ function build(ps: Project[]) {
   ssel.addEventListener("change", () => { view.sort = ssel.value as Sort; paint(); });
   topicBtn.addEventListener("click", () => { view.topic = ""; syncPressed(); redraw(); });
   clear.addEventListener("click", () => {
-    Object.assign(view, DEFAULT_VIEW);
+    Object.assign(view, { ...DEFAULT_VIEW, layout: view.layout }); // clearing filters keeps the chosen view
     onlyNew = false;
     search.value = "";
     lsel.value = "";
@@ -294,6 +344,12 @@ document.addEventListener("keydown", (e) => {
     if (!q) return;
     e.preventDefault();
     q.focus();
+    return;
+  }
+  if (e.key === "v") {
+    e.preventDefault();
+    const ks = LAYOUTS.map(([k]) => k);
+    setLayout(ks[(ks.indexOf(view.layout) + 1) % ks.length]);
     return;
   }
   if (e.key !== "j" && e.key !== "k") return;

@@ -167,3 +167,26 @@ test.describe("Previous / Next project", () => {
     await expect(pane.getByRole("navigation", { name: "Other projects" })).toHaveCount(0);
   });
 });
+
+test("search highlights its matches in the list, the board and the timeline, and finds a stage", async ({ page }) => {
+  await open(page);
+  const q = page.getByRole("searchbox", { name: "Search projects" });
+  await q.fill("tiny");
+  await expect(page.locator("#ledger tr.proj")).toHaveCount(1);
+  await expect(page.locator("#ledger tr.proj mark.hl")).toHaveText(["tiny"]);
+  await expect(page.locator("#ledger tr.proj").getByRole("link", { name: "Alpha" })).toBeVisible(); // the name stays whole
+  await viewBtn(page, "Board").click();
+  await expect(page.locator(".vw-card mark.hl")).toHaveText(["tiny"]);
+  await q.fill("alp");
+  await viewBtn(page, "Timeline").click();
+  await expect(page.locator(".vw-row mark.hl")).toHaveText(["Alp"]);
+  await q.fill("building");
+  await viewBtn(page, "List").click();
+  await expect(page.locator("#ledger tr.proj")).toHaveCount(1);
+  await expect(page.locator("#ledger tr.proj mark.hl")).toHaveText(["Building"]);
+  for (const theme of ["dark", "light"]) {
+    if (theme === "light") await page.locator("#theme").click();
+    await settled(page);
+    expect((await new AxeBuilder({ page }).include("#projects").analyze()).violations).toEqual([]);
+  }
+});

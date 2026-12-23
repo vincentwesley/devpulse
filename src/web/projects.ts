@@ -1,6 +1,6 @@
 import { create, extent, line } from "d3";
 import "./ledger.css";
-import { add, el, fmtDate, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
+import { add, el, fmtDate, marked, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
 import { icon } from "./icons";
 import { ciOf, dayClass, fmtPct, openIncidentRepos, plural, relTime, rowState, safeColor, siteFor, sortFilter, STATE_TEXT, type Sort, type StatusFilter } from "./hubutil";
 import { focusPaneTitle, navigate, openDetail } from "./nav";
@@ -55,7 +55,7 @@ const COLS: Col[] = [
 const SORTS: [Sort, string][] = [["showcase", "Showcase"], ["active", "Last push"], ["name", "Name"], ["status", "Status"], ["lang", "Language"], ["ci", "CI"], ["uptime", "Uptime"]];
 const sortAria =(k: Sort): "ascending" | "descending" => (k === "active" ? "descending" : "ascending");
 
-function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
+function row(p: Project, st: Status | null, bad: Set<string>, fresh = false, q = "") {
   const tr = el("tr", "", "proj", { role: "row" });
   // "is-empty" cells are hidden on phones: no orphan dashes
   const td = (cls: string, ...kids: (Node | string)[]) => { const c = el("td", "", cls, { role: "cell" }); add(c, ...kids); add(tr, c); return c; };
@@ -63,10 +63,13 @@ function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
   const rs = rowState(p, bad);
   td("c-st", el("span", "", "dp-status", { "data-s": rs }), el("span", STATE_TEXT[rs], "sr-only"));
 
-  const a = el("a", p.name, "lg-name", { href: toProjectPath(p.name) });
+  const a = el("a", "", "lg-name", { href: toProjectPath(p.name) });
+  add(a, marked(p.name, q)); // search matches are highlighted
   a.dataset.vp = p.name;
   const blurb = [p.stage, p.tagline ?? p.description].filter(Boolean).join(" · ");
-  td("c-name", a, ...(blurb ? [el("span", blurb, "lg-tag")] : []));
+  const tag = el("span", "", "lg-tag");
+  add(tag, marked(blurb, q));
+  td("c-name", a, ...(blurb ? [tag] : []));
 
   const lc = p.languages?.find((l) => l.lang === p.language)?.color;
   if (p.language) {
@@ -276,7 +279,7 @@ function build(ps: Project[]) {
     wrap.classList.toggle("lg--alt", !isList);
     for (const [k, b] of viewEls) b.setAttribute("aria-pressed", String(view.layout === k));
     if (!isList) {
-      const ctx = { status, bad, fresh: ch?.names ?? new Set<string>() };
+      const ctx = { status, bad, fresh: ch?.names ?? new Set<string>(), q: view.q };
       alt.replaceChildren(list.length ? (view.layout === "board" ? board : timeline)(list, ctx) : el("p", "no projects match", "lg-none", { role: "status" }));
     } else alt.replaceChildren();
     // A column nobody has data for is dropped instead of showing a dash on every row.
@@ -284,7 +287,7 @@ function build(ps: Project[]) {
     table.classList.toggle("no-up", !all.some((p) => uptimeCell(p, status)));
     ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "showcase";
     for (const p of isList ? list : []) {
-      const tr = row(p, status, bad, !!ch?.names.has(p.name));
+      const tr = row(p, status, bad, !!ch?.names.has(p.name), view.q);
       tr.dataset.name = p.name;
       add(tbody, tr);
     }

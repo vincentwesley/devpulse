@@ -1,5 +1,5 @@
 import "./views.css";
-import { add, el, fmtDate, type Project, type Status } from "./api";
+import { add, el, fmtDate, marked, type Project, type Status } from "./api";
 import { relTime, rowState, safeColor, STATE_TEXT } from "./hubutil";
 import { toProjectPath } from "./urlstate";
 
@@ -61,11 +61,12 @@ const monthYear = (t: number) => { const d = new Date(t); return `${MONTHS[d.get
 /** Pushed within this long = still being worked on: the bar runs to today. */
 export const ACTIVE_DAYS = 30;
 
-export interface ViewCtx { status: Status | null; bad: Set<string>; fresh: Set<string>; now?: number }
+export interface ViewCtx { status: Status | null; bad: Set<string>; fresh: Set<string>; q?: string; now?: number }
 
 const newMark = () => { const n = el("span", "", "lg-new", { title: "Changed since your last visit" }); add(n, "new", el("span", " since your last visit", "sr-only")); return n; };
-function nameLink(p: Project) {
-  const a = el("a", p.name, "lg-name vw-name", { href: toProjectPath(p.name) });
+function nameLink(p: Project, q = "") {
+  const a = el("a", "", "lg-name vw-name", { href: toProjectPath(p.name) });
+  add(a, marked(p.name, q));
   a.dataset.vp = p.name;
   return a;
 }
@@ -91,11 +92,11 @@ export function board(list: Project[], ctx: ViewCtx): HTMLElement {
       li.dataset.name = p.name;
       li.style.setProperty("--i", String(Math.min(i++, 20)));
       const head = el("div", "", "vw-top");
-      add(head, statusDot(p, ctx.bad), nameLink(p));
+      add(head, statusDot(p, ctx.bad), nameLink(p, ctx.q));
       if (ctx.fresh.has(p.name)) add(head, newMark());
       add(li, head);
       const blurb = p.tagline ?? p.description;
-      if (blurb) add(li, el("p", blurb, "vw-blurb"));
+      if (blurb) { const b = el("p", "", "vw-blurb"); add(b, marked(blurb, ctx.q ?? "")); add(li, b); }
       const meta = el("p", "", "vw-meta meta");
       if (p.language) {
         const dot = el("i", "", "lg-dot", { "aria-hidden": "true" });
@@ -146,7 +147,7 @@ export function timeline(list: Project[], ctx: ViewCtx): HTMLElement {
     li.style.setProperty("--i", String(Math.min(i, 20)));
     const who = el("div", "", "vw-who");
     const top = el("div", "", "vw-top");
-    add(top, statusDot(p, ctx.bad), nameLink(p));
+    add(top, statusDot(p, ctx.bad), nameLink(p, ctx.q));
     if (ctx.fresh.has(p.name)) add(top, newMark());
     add(who, top);
     const track = el("div", "", "vw-track");

@@ -72,7 +72,7 @@ const cmp: Record<Sort, (a: Project, b: Project, bad: Set<string>) => number> = 
 };
 export function sortFilter(ps: Project[], sort: Sort, lang: string, status: StatusFilter, q = "", topic = "", bad: Set<string> = new Set()): Project[] {
   const needle = q.trim().toLowerCase();
-  const hay = (p: Project) => [p.name, p.tagline, p.description, p.language, ...(p.topics ?? [])].join(" ").toLowerCase();
+  const hay = (p: Project) => [p.name, p.tagline, p.description, p.language, p.stage, ...(p.topics ?? [])].join(" ").toLowerCase();
   const inState = (p: Project) => {
     const s = rowState(p, bad);
     return status === "all" || (status === "live" ? s === "ok" : status === "failing" ? s === "attn" : s === "wip" || s === "none");
@@ -90,6 +90,21 @@ export function neighbours(name: string, shown: string[] | null, all: Project[])
   const names = shown?.includes(name) ? shown : sortFilter(all, "showcase", "", "all").map((p) => p.name);
   const i = names.indexOf(name);
   return i < 0 ? { prev: null, next: null } : { prev: names[i - 1] ?? null, next: names[i + 1] ?? null };
+}
+
+/** Pieces of `text` split around each case-insensitive match of `q` (trimmed): [text, isMatch][]. */
+export function matchParts(text: string, q: string): [string, boolean][] {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return [[text, false]];
+  const out: [string, boolean][] = [], low = text.toLowerCase();
+  let i = 0;
+  for (let j = low.indexOf(needle); j >= 0 && needle; j = low.indexOf(needle, i)) {
+    if (j > i) out.push([text.slice(i, j), false]);
+    out.push([text.slice(j, j + needle.length), true]);
+    i = j + needle.length;
+  }
+  if (i < text.length || !out.length) out.push([text.slice(i), false]);
+  return out;
 }
 
 /** The live-site status entry for a project (null without a site or without data). */

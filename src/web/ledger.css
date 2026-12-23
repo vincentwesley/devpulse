@@ -201,3 +201,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
   .pp-step__a--next:hover { transform: translateX(3px); }
 }
 @media print { .pp-step { display: none; } }
+
+/* search matches in the list, board and timeline */
+mark.hl { color: inherit; background: color-mix(in srgb, var(--accent) 32%, transparent); box-shadow: 0 1px 0 var(--accent); }
+@media (forced-colors: active) { mark.hl { background: Mark; color: MarkText; } }

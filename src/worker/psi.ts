@@ -5,6 +5,10 @@ import { JobError, type ErrCode } from "./lib/jobs";
 
 const PSI = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed";
 const CATS = ["performance", "accessibility", "best-practices", "seo"] as const;
+// Google's partial-response selector (a standard parameter of every Google API, listed in PSI's discovery document): only the four
+// scores come back. A full Lighthouse report is around a megabyte of JSON per site, and parsing nine of them would take far more
+// than the cron's 10 ms of CPU on the free plan.
+export const PSI_FIELDS = "lighthouseResult/categories/*/score";
 
 export interface Scores { performance: number; accessibility: number; best_practices: number; seo: number }
 
@@ -38,6 +42,7 @@ export async function runPsi(env: Env, now = new Date()): Promise<void> {
   const stmts = await pool(sites, 5, async (p) => {
     const qs = new URLSearchParams({ url: p.url, strategy: "mobile" });
     for (const c of CATS) qs.append("category", c);
+    qs.set("fields", PSI_FIELDS);
     if (env.PSI_KEY) qs.set("key", env.PSI_KEY);
     const r = await fetch(`${PSI}?${qs}`, { signal: AbortSignal.timeout(PSI_TIMEOUT_MS) }).catch((e) => fail("http", `psi ${p.repo} ${(e as Error)?.name ?? "error"}`));
     if (!r.ok) { discard(r); fail(r.status === 429 || r.status === 403 ? "rate" : "http", `psi ${p.repo} ${r.status}`); } // status only; the URL may hold the key

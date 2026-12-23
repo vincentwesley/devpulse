@@ -46,6 +46,7 @@ describe("runPsi", () => {
     expect(u.searchParams.get("strategy")).toBe("mobile");
     expect(u.searchParams.getAll("category")).toEqual(["performance", "accessibility", "best-practices", "seo"]);
     expect(u.searchParams.get("key")).toBe("k3y");
+    expect(u.searchParams.get("fields")).toBe("lighthouseResult/categories/*/score"); // the four scores, not the whole report
     const ups = log.filter((q) => q.sql.startsWith("INSERT INTO lighthouse"));
     expect(ups.map((q) => q.args)).toEqual([["o/a", "2026-W41", 90, 100, 80, 70]]);
   });

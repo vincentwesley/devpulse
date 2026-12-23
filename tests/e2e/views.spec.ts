@@ -204,3 +204,20 @@ test("v shows the list as a board, a timeline, then a list again; not while typi
   await page.getByRole("searchbox", { name: "Search projects" }).fill("v");
   await expect(viewBtn(page, "List")).toHaveAttribute("aria-pressed", "true");
 });
+
+for (const width of [320, 390]) {
+  test(`timeline at ${width}: each name and its dates show in full`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, "/?view=timeline");
+    await page.locator("#projects").scrollIntoViewIfNeeded();
+    await settled(page);
+    for (const row of await page.locator(".vw-row").all()) {
+      for (const sel of [".lg-name", ".vw-when"]) {
+        const cut = await row.locator(sel).evaluate((e) => e.scrollWidth > e.clientWidth + 1);
+        expect(cut, `${sel} cut short in ${await row.getAttribute("data-name")}`).toBe(false);
+      }
+      const r = (await row.boundingBox())!, w = (await row.locator(".vw-when").boundingBox())!;
+      expect(w.x + w.width).toBeLessThanOrEqual(r.x + r.width + 1);
+    }
+  });
+}

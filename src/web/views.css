@@ -72,6 +72,11 @@
   .vw-board { grid-template-columns: minmax(0, 1fr); }
   .vw-tick--minor, .vw-mo { font-size: 0; } /* a minor tick keeps its notch, drops its label; "Jan 2025" reads "2025" */
 }
+/* a phone-width list: the dates go under the name, so neither is cut short */
+@container (max-width: 420px) {
+  .vw-who { grid-template-columns: minmax(0, 1fr); }
+  .vw-when { white-space: normal; overflow: visible; }
+}
 
 /* ---- motion: a view switch only (never on a filter or a refresh) ---- */
 @media (prefers-reduced-motion: no-preference) {

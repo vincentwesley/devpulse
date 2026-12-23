@@ -39,7 +39,7 @@
 /* ---- timeline ---- */
 .vw-tl { --who: 15rem; display: grid; gap: var(--s1); }
 .vw-axis, .vw-row { display: grid; grid-template-columns: var(--who) minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
-.vw-ticks { position: relative; height: 1.5rem; border-bottom: var(--rule); }
+.vw-ticks { position: relative; height: 1.5rem; border-bottom: var(--rule); container: vw-ticks / inline-size; }
 .vw-tick { position: absolute; bottom: 4px; transform: translateX(-50%); font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); white-space: nowrap; }
 .vw-tick::after { content: ""; position: absolute; left: 50%; bottom: -4px; height: 4px; border-left: var(--rule-strong); }
 .vw-tick:first-child { transform: none; }
@@ -70,7 +70,11 @@
   .vw-who { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s2); padding: 0; }
   .vw-row .lg-name { line-height: 1.6; }
   .vw-board { grid-template-columns: minmax(0, 1fr); }
-  .vw-tick--minor, .vw-mo { font-size: 0; } /* a minor tick keeps its notch, drops its label; "Jan 2025" reads "2025" */
+}
+/* a short time axis (a phone, a tablet, or the pane open beside the list) keeps fewer labels so they never overlap:
+   a minor tick keeps its notch and drops its label; "Jan 2025" reads "2025" */
+@container vw-ticks (max-width: 760px) {
+  .vw-tick--minor, .vw-mo { font-size: 0; }
 }
 /* a phone-width list: the dates go under the name, so neither is cut short */
 @container (max-width: 420px) {

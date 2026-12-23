@@ -97,6 +97,7 @@ export function matchParts(text: string, q: string): [string, boolean][] {
   const needle = q.trim().toLowerCase();
   if (!needle) return [[text, false]];
   const out: [string, boolean][] = [], low = text.toLowerCase();
+  if (low.length !== text.length) return [[text, false]]; // a letter that changes length when lowered (İ): no highlight rather than a wrong one
   let i = 0;
   for (let j = low.indexOf(needle); j >= 0 && needle; j = low.indexOf(needle, i)) {
     if (j > i) out.push([text.slice(i, j), false]);

@@ -97,6 +97,7 @@ describe("matchParts (search highlight)", () => {
     expect(matchParts("Alpha", "alpha")).toEqual([["Alpha", true]]);
     expect(matchParts("Alpha", "  ")).toEqual([["Alpha", false]]);
     expect(matchParts("Alpha", "zz")).toEqual([["Alpha", false]]);
+    expect(matchParts("İstanbul tools", "tools")).toEqual([["İstanbul tools", false]]);
     expect(matchParts("<b>x</b>", "b>")).toEqual([["<", false], ["b>", true], ["x</", false], ["b>", true]]);
   });
   it("search also finds a project by its stage", () => {

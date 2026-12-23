@@ -189,14 +189,20 @@ export function parseShowcase(text: string): Showcase {
 }
 
 const MAX_README = 8 * 1024, EXCERPT = 1200, BULLETS = 6, PARAS = 2;
+const STRIP = /[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/g; // control and bidi characters, never in an excerpt
 /** README markdown -> plain-text excerpt (<=1200 chars): first paragraphs + up to 6 bullets, no markup, badges, images, HTML or code. Null if nothing usable. */
 export function readmeExcerpt(md: string | null | undefined): string | null {
   if (!md) return null;
   const lines = md.slice(0, MAX_README).replace(/<!--[\s\S]*?-->/g, "\n").replace(/<[^>]*>/g, "").split(/\r?\n/);
   const blocks: string[] = [];
-  let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null;
-  const flush = () => { if (para.length) { if (paras < PARAS) { blocks.push(para.join(" ")); paras++; } para = []; } };
+  // `kept` is never more than the length of the excerpt the blocks so far make (each block counted after the same cleanup
+  // and trim as the result, one character per gap between blocks). Once it passes EXCERPT, or no paragraph or bullet slot is
+  // left, later lines can't change the excerpt, so the loop stops there: the cron has 10 ms of CPU for every repo's files.
+  let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null, kept = 0;
+  const keep = (b: string) => { const n = b.replace(STRIP, "").trim().length; if (n) kept += (kept ? 1 : 0) + n; blocks.push(b); };
+  const flush = () => { if (para.length) { if (paras < PARAS) { keep(para.join(" ")); paras++; } para = []; } };
   for (const raw of lines) {
+    if ((paras >= PARAS && bullets >= BULLETS) || kept > EXCERPT) break;
     const f = /^\s*(```|~~~)/.exec(raw)?.[1];
     if (f) { fence = fence ? (fence === f ? null : fence) : f; flush(); continue; }
     if (fence) continue;
@@ -208,13 +214,13 @@ export function readmeExcerpt(md: string | null | undefined): string | null {
     l = l.replace(/[`~]+|\*\*|__|(^|\s)[*_]+(?=\S)|(?<=\S)[*_]+(?=\s|$)/g, "$1").replace(/\s+/g, " ").trim();
     if (!l || /^[\s\p{P}\p{S}]*$/u.test(l)) continue; // emptied by stripping (badge/image-only line)
     const b = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw.trim().replace(/^>\s?/, ""));
-    if (b) { flush(); if (bullets < BULLETS) { blocks.push("- " + l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); bullets++; } continue; }
+    if (b) { flush(); if (bullets < BULLETS) { keep("- " + l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); bullets++; } continue; }
     para.push(l);
   }
   flush();
   // Document order; bullets stay on adjacent lines, everything else is blank-line separated.
   const text = blocks.reduce((a, b, i) => a + (i ? (b.startsWith("- ") && blocks[i - 1].startsWith("- ") ? "\n" : "\n\n") : "") + b, "");
-  const out = text.replace(/[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/g, "").trim();
+  const out = text.replace(STRIP, "").trim();
   return out ? (out.length > EXCERPT ? out.slice(0, EXCERPT - 1).trimEnd() + "…" : out) : null;
 }
 
@@ -230,9 +236,10 @@ export interface GqlRepo {
   latestRelease?: { tagName: string; publishedAt?: string | null } | null;
   licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
   // The repo list asks only for these files' sizes; their text comes from a separate call (see github.ts fetchBlobs).
-  object?: { text?: string | null; byteSize?: number | null } | null; // .devpulse.json
-  readme?: { text?: string | null; byteSize?: number | null } | null;
-  notes?: { text?: string | null; byteSize?: number | null } | null; // docs/next-session.md
+  // `oid` is the file's git id: the sync reads a repo's files again only when one changed (github.ts filesKey).
+  object?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null; // .devpulse.json
+  readme?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null;
+  notes?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null; // docs/next-session.md
 
   defaultBranchRef?: { target?: {
     statusCheckRollup?: { state?: string } | null;
@@ -261,12 +268,24 @@ export interface StageInfo { stage: Stage | null; updated: string | null }
 export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null }
 export type ExtraMap = ReadonlyMap<string, Extra>;
 
+// What each file gives, on its own, so the sync can keep a file's result while its git id stays the same (github.ts).
+export interface DpPart { deps: string[]; showcase: Showcase }
+export interface RmPart { readme: string | null; image: string | null }
+export type NtPart = StageInfo;
+export interface FileParts { dp: DpPart; rm: RmPart; nt: NtPart }
+export const dpPart = (devpulse: string | null | undefined): DpPart => {
+  const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
+  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp) };
+};
+export const rmPart = (readme: string | null | undefined): RmPart => ({ readme: readmeExcerpt(readme), image: readmeImage(readme) });
+export const ntPart = (notes: string | null | undefined): NtPart => parseStage(notes);
+/** One project's file data from its three parts. .devpulse.json's picture wins; else the README's first own picture. */
+export const extraFromParts = ({ dp, rm, nt }: FileParts): Extra =>
+  ({ deps: [...dp.deps], showcase: { ...dp.showcase, links: [...dp.showcase.links], image: dp.showcase.image ?? rm.image }, readme: rm.readme, stage: nt.stage, updated: nt.updated });
+
 /** Extra from the files' text (any may be null: missing, too big or not fetched). */
 export function extraFromText(devpulse: string | null | undefined, readme: string | null | undefined, notes: string | null | undefined): Extra {
-  const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
-  const showcase = parseShowcase(dp);
-  if (!showcase.image) showcase.image = readmeImage(readme); // .devpulse.json wins; else the README's first own picture
-  return { deps: dp ? parseDeps(dp) : [], showcase, readme: readmeExcerpt(readme), ...parseStage(notes) };
+  return extraFromParts({ dp: dpPart(devpulse), rm: rmPart(readme), nt: ntPart(notes) });
 }
 export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null; url?: string | null }
 /** Extra from a stored projects row: what the hub showed last time, kept when the files can't be read this sync. */

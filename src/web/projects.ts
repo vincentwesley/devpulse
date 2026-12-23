@@ -6,6 +6,7 @@ import { ciOf, dayClass, fmtPct, openIncidentRepos, plural, relTime, rowState, s
 import { focusPaneTitle, navigate, openDetail } from "./nav";
 import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
+import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
@@ -53,7 +54,7 @@ const COLS: Col[] = [
 const SORTS: [Sort, string][] = [["showcase", "Showcase"], ["active", "Last push"], ["name", "Name"], ["status", "Status"], ["lang", "Language"], ["ci", "CI"], ["uptime", "Uptime"]];
 const sortAria =(k: Sort): "ascending" | "descending" => (k === "active" ? "descending" : "ascending");
 
-function row(p: Project, st: Status | null, bad: Set<string>) {
+function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
   const tr = el("tr", "", "proj", { role: "row" });
   // "is-empty" cells are hidden on phones: no orphan dashes
   const td = (cls: string, ...kids: (Node | string)[]) => { const c = el("td", "", cls, { role: "cell" }); add(c, ...kids); add(tr, c); return c; };
@@ -81,7 +82,10 @@ function row(p: Project, st: Status | null, bad: Set<string>) {
   if (ci) td("c-ci", el("span", ci.label, `hs-chip ci ci--${ci.cls}`));
   else empty("c-ci");
 
-  if (p.pushedAt) td("c-push", el("span", relTime(p.pushedAt), "meta", { title: fmtDate(p.pushedAt) }));
+  // "new": pushed or released since this device's last visit (since.ts)
+  const isNew = () => { const n = el("span", "", "lg-new", { title: "Changed since your last visit" }); add(n, "new", el("span", " since your last visit", "sr-only")); return n; };
+  if (p.pushedAt) td("c-push", el("span", relTime(p.pushedAt), "meta", { title: fmtDate(p.pushedAt) }), ...(fresh ? [isNew()] : []));
+  else if (fresh) td("c-push", isNew());
   else empty("c-push");
 
   const up = uptimeCell(p, st);
@@ -92,6 +96,7 @@ function row(p: Project, st: Status | null, bad: Set<string>) {
 }
 
 let cur: { ps: Project[]; status: Status | null } = { ps: [], status: null };
+let onlyNew = false; // "Show only these" under the last-visit line; this page only, never in the URL
 let selected: string | null = null;
 let draw: (() => void) | null = null; // redraw the ledger shell, once built
 
@@ -181,7 +186,14 @@ function build(ps: Project[]) {
   add(thead, hr);
   const tbody = el("tbody", "", "", { role: "rowgroup" });
   add(table, thead, tbody);
-  add(wrap, bar, table);
+  // Since your last visit (this device only): one line + a toggle that narrows the list to those projects.
+  const since = el("div", "", "lg-since");
+  const sinceMsg = el("p", "", "meta");
+  const sinceBtn = el("button", "Show only these", "lg-chip lg-since-btn", { type: "button", "aria-pressed": "false" });
+  sinceBtn.addEventListener("click", () => { onlyNew = !onlyNew; redraw(); });
+  add(since, sinceMsg, sinceBtn);
+  since.hidden = true;
+  add(wrap, since, bar, table);
 
   const open = (e: MouseEvent, name: string) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -197,7 +209,8 @@ function build(ps: Project[]) {
     open(e, tr.dataset.name);
   });
 
-  const active = () => Boolean(view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
+  const active = () => Boolean(onlyNew || view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
+  const visit = thisVisit();
   const syncLangs = () => {
     const langs = [...new Set(cur.ps.map((p) => p.language).filter(Boolean) as string[])].sort();
     if (view.lang && !langs.includes(view.lang)) langs.push(view.lang);
@@ -207,7 +220,16 @@ function build(ps: Project[]) {
   function paint() {
     const { ps: all, status } = cur;
     const bad = openIncidentRepos(status);
-    const list = sortFilter(all, view.sort, view.lang, view.status, view.q, view.topic, bad);
+    const ch: Since | null = changesSince(all, visit?.base ?? null);
+    if (!ch?.names.size) onlyNew = false;
+    const pool = onlyNew && ch ? all.filter((p) => ch.names.has(p.name)) : all;
+    const list = sortFilter(pool, view.sort, view.lang, view.status, view.q, view.topic, bad);
+    since.hidden = !ch;
+    if (ch) {
+      sinceMsg.textContent = sinceText(ch);
+      sinceBtn.hidden = !ch.names.size;
+      sinceBtn.setAttribute("aria-pressed", String(onlyNew));
+    }
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("lg-name") ? document.activeElement.dataset.vp : null;
     tbody.replaceChildren();
     // A column nobody has data for is dropped instead of showing a dash on every row.
@@ -215,7 +237,7 @@ function build(ps: Project[]) {
     table.classList.toggle("no-up", !all.some((p) => uptimeCell(p, status)));
     ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "showcase";
     for (const p of list) {
-      const tr = row(p, status, bad);
+      const tr = row(p, status, bad, !!ch?.names.has(p.name));
       tr.dataset.name = p.name;
       add(tbody, tr);
     }
@@ -230,7 +252,7 @@ function build(ps: Project[]) {
     for (const [k, th] of ths) th.setAttribute("aria-sort", view.sort === k ? sortAria(k) : "none");
     for (const [k, { b, n }] of chipEls) {
       b.setAttribute("aria-pressed", String(view.status === k));
-      n.textContent = String(sortFilter(all, "showcase", view.lang, k, view.q, view.topic, bad).length);
+      n.textContent = String(sortFilter(pool, "showcase", view.lang, k, view.q, view.topic, bad).length);
     }
     topicBtn.hidden = !view.topic;
     topicBtn.textContent = `Topic: ${view.topic} ✕`;
@@ -249,6 +271,7 @@ function build(ps: Project[]) {
   topicBtn.addEventListener("click", () => { view.topic = ""; syncPressed(); redraw(); });
   clear.addEventListener("click", () => {
     Object.assign(view, DEFAULT_VIEW);
+    onlyNew = false;
     search.value = "";
     lsel.value = "";
     syncPressed();

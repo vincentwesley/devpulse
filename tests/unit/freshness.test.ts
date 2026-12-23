@@ -59,6 +59,21 @@ describe("change check", () => {
   });
 });
 
+describe("change check with separate public and private lists", () => {
+  it("stores the same fingerprint the next check computes, with private and public pushes interleaved", async () => {
+    world.status = 200;
+    const { env } = mk();
+    const at = (d: number) => ({ pushedAt: `2026-10-0${d}T00:00:00Z` });
+    world.nodes = [node("A", "alpha", at(9)), node("P", "secret", { ...at(8), isPrivate: true }), node("B", "beta", at(7)), node("Q", "hidden", { ...at(6), isPrivate: true })];
+    const q = stub();
+    await githubTick(env, T, false); // empty meta: check + full sync (public pages, then the private list)
+    expect(q.some((x) => x.includes("privacy:PRIVATE"))).toBe(true);
+    q.length = 0;
+    await githubTick(env, T, false);
+    expect(q.length).toBe(1); // same data: the check alone
+  });
+});
+
 describe("wipe guard", () => {
   it("refuses an empty or less-than-half result, keeps every row, allows exactly half", async () => {
     const { env, raw } = mk();
@@ -167,6 +182,20 @@ describe("orphan cleanup", () => {
     expect(rows(raw, "SELECT week FROM lighthouse WHERE project='o/live'")).toEqual([{ week: "2999-W01" }]);
     expect(proj("repo_alias", "old_name")).toEqual(["old"]);
   });
+  it("drops heartbeats of jobs the cron no longer runs, keeps every real one", async () => {
+    const { env, raw } = mk();
+    const t = now();
+    raw.exec(`INSERT INTO jobs (job,last_ok) VALUES ('github',${t}),('uptime',${t}),('posts',${t}),('prune',${t}),('loc',${t}),('psi',${t}),('probe',${t - 9000 * 60}),('shots',${t - 9000 * 60})`);
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT job FROM jobs ORDER BY job").map((r: any) => r.job)).toEqual(["github", "loc", "posts", "prune", "psi", "uptime"]);
+  });
+  it("drops line-count retry marks of repos the hub no longer lists", async () => {
+    const { env, raw } = mk();
+    raw.exec("INSERT INTO projects (repo,name,updated_at) VALUES ('o/live','live','x')");
+    raw.exec("INSERT INTO meta (key,value) VALUES ('loc_stale:o/live','1'),('loc_stale:o/gone','1'),('loc_try:o/live','1'),('loc_try:o/gone','1'),('loc_try:@priv','1')");
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT key FROM meta WHERE key LIKE 'loc_%' ORDER BY key").map((r: any) => r.key)).toEqual(["loc_stale:o/live", "loc_try:o/live"]);
+  });
 });
 
 describe("heartbeat", () => {
@@ -250,6 +279,8 @@ describe("health", () => {
   });
   it("not stale with no jobs yet, and a failing streak counts after the limit", () => {
     expect(computeHealth([], undefined)).toMatchObject({ stale: false, since: null, tokenDaysLeft: null, jobs: {} });
+    // A job the cron no longer runs (an old deploy's row) never shows, even before the daily prune removes it.
+    expect(Object.keys(computeHealth([{ job: "shots", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }, { job: "github", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }], null).jobs)).toEqual(["github"]);
     const t = now();
     const j = (last_err_at: number) => [{ job: "github", last_ok: null, last_err_code: "auth", last_err_at, alerted_at: null }];
     expect(computeHealth(j(t - 3600), null).stale).toBe(false);

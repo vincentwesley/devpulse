@@ -51,6 +51,9 @@ export async function readBytes(src: Request | Response, maxBytes: number): Prom
   return all;
 }
 
+/** Drop a response body the Worker won't read, so it is released at once (Cloudflare's advice for unread bodies). Never throws. */
+export const discard = (r: Response): void => { try { r.body?.cancel().catch(() => {}); } catch { /* already read or locked */ } };
+
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Run fn over items with bounded concurrency; failures are logged (message only) and dropped. */

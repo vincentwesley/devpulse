@@ -1,7 +1,8 @@
 import type { Env } from "./env";
 import { BLOBS_MAX, BLOBS_TIMEOUT_MS, COMMITS_KEPT, COMMITS_PER_REPO, GQL_RETRY_DELAY_MS, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX_BYTES, README_MAX_BYTES, REPO_PAGE } from "./config";
-import { extraFromRow, extraFromText, HIDE_STAGES, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
+import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
 import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
+import { discard } from "./lib/http";
 
 export const API = "https://api.github.com";
 export const ghHeaders = (env: Env) => ({ Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "devpulse" });
@@ -13,7 +14,7 @@ export async function gql<T>(env: Env, query: string, variables: object, timeout
   } catch (e) { // name the failure in the log: our timeout vs. a network error
     throw new JobError("http", (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? `graphql timeout ${timeoutMs / 1000}s` : "graphql network error");
   }
-  if (!r.ok) throw new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`);
+  if (!r.ok) throw (discard(r), new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`));
   noteExpiry(r);
   const j = (await r.json()) as T & { errors?: { type?: string }[] };
   if (Array.isArray(j.errors) && j.errors.length) throw new JobError(j.errors.some((e) => e?.type === "RATE_LIMITED") ? "rate" : "parse", "graphql errors"); // partial data must never drive deletes
@@ -21,13 +22,22 @@ export async function gql<T>(env: Env, query: string, variables: object, timeout
 }
 
 export const TOPICS = "repositoryTopics(first:20){nodes{topic{name}}}";
-const REPOS_QUERY = `query($after:String,$n:Int!){viewer{repositories(first:$n,after:$after,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{
+// Public repos: everything a project row shows. Private repos come from PRIV_QUERY below with only what the private totals need,
+// so their commit messages never reach the Worker and the biggest answer of a sync is about a quarter smaller (cron CPU).
+const REPOS_QUERY = `query($after:String,$n:Int!){viewer{repositories(first:$n,after:$after,privacy:PUBLIC,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{
 id nameWithOwner name isPrivate isArchived updatedAt description homepageUrl ${TOPICS} stargazerCount forkCount createdAt pushedAt
 primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
-object(expression:"HEAD:.devpulse.json"){...on Blob{byteSize}} readme:object(expression:"HEAD:README.md"){...on Blob{byteSize}}
-notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{byteSize}}
-defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate url author{name user{login}}}}}}}
+object(expression:"HEAD:.devpulse.json"){...on Blob{byteSize oid}} readme:object(expression:"HEAD:README.md"){...on Blob{byteSize oid}}
+notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{byteSize oid}}
+defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate author{name user{login}}}}}}}
+}}}}`;
+// Private repos: counts and language bytes only (plus the fields the change-check fingerprint hashes). One page of 100: a longer
+// list keeps the previous private totals, as a cut list always has.
+const PRIV_REPOS = 100;
+const PRIV_QUERY = `query{viewer{repositories(first:${PRIV_REPOS},privacy:PRIVATE,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{
+id nameWithOwner name isPrivate isArchived updatedAt pushedAt ${TOPICS} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
+defaultBranchRef{target{...on Commit{statusCheckRollup{state} history{totalCount}}}}
 }}}}`;
 // File text for up to BLOBS_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in),
 // and only the files the repo list showed to exist within the size limits.
@@ -63,18 +73,66 @@ type Blob = { text?: string | null; byteSize?: number | null } | null | undefine
 const altNotes = (b: Blob): string | null => (b && typeof b.byteSize === "number" && b.byteSize <= NOTES_MAX_BYTES ? b.text ?? null : null);
 type BlobsResp = { data?: Record<string, Partial<Record<FileKey, Blob>> | null> };
 
-/** Each wanted repo's file data. Repos with no file to read need no request. Throws on any failure: the caller keeps stored data. */
-export async function fetchBlobs(env: Env, nodes: GqlRepo[]): Promise<Map<string, Extra>> {
-  const out = new Map<string, Extra>();
-  const wants = nodes.map((n) => ({ full: n.nameWithOwner, files: wantedFiles(n) }));
-  for (const w of wants) if (!w.files.length) out.set(w.full, extraFromText(null, null, null));
-  const ask = wants.filter((w) => w.files.length);
-  if (!ask.length) return out;
-  const { query, variables } = blobsQuery(ask);
+/** The text of each asked file, per repo (null when GitHub has none). Throws on any failure: the caller keeps stored data. */
+export async function fetchFiles(env: Env, ask: BlobWant[]): Promise<Map<string, Partial<Record<FileKey, string | null>>>> {
+  const out = new Map<string, Partial<Record<FileKey, string | null>>>();
+  const wants = ask.filter((w) => w.files.length);
+  if (!wants.length) return out;
+  const { query, variables } = blobsQuery(wants);
   const data = (await gql<BlobsResp>(env, query, variables, BLOBS_TIMEOUT_MS)).data;
   if (!data) throw new JobError("parse", "graphql files: no data");
-  ask.forEach(({ full }, i) => { const r = data[`r${i}`]; out.set(full, extraFromText(r?.dp?.text, r?.rm?.text, r?.nt?.text ?? altNotes(r?.np))); });
+  wants.forEach(({ full, files }, i) => {
+    const r = data[`r${i}`];
+    out.set(full, Object.fromEntries(files.map((k) => [k, k === "np" ? altNotes(r?.np) : r?.[k]?.text ?? null])));
+  });
   return out;
+}
+
+// ---- A repo's files are read again only when their git ids changed ----
+// The cron has 10 ms of CPU on the free plan, and reading and parsing every README and notes file was most of a full sync's.
+// Each file's result is kept with the git id it came from (meta 'files'); a file with the same id is not read again.
+// Bump FILES_PARSE when dpPart, rmPart or ntPart change, so every file is read again on the first sync after the deploy;
+// the daily 00:00 UTC sync reads every file anyway, so a missed bump costs at most a day.
+export const FILES_PARSE = 1;
+type PartKey = keyof FileParts;
+type CachedRepo = { v: number } & { [K in PartKey]?: { id: string; p: FileParts[K] } };
+export type FilesCache = Record<string, CachedRepo>;
+const PARTS: readonly PartKey[] = ["dp", "rm", "nt"];
+const PARSE: { [K in PartKey]: (t: string | null | undefined) => FileParts[K] } = { dp: dpPart, rm: rmPart, nt: ntPart };
+
+/** The stored cache, or {} when missing or unreadable (then every file is read). Entries from another parse version are dropped. */
+export function readFilesCache(value: string | null | undefined): FilesCache {
+  try {
+    const j = JSON.parse(value ?? "{}");
+    if (!j || typeof j !== "object" || Array.isArray(j)) return {};
+    const ok: { [K in PartKey]: (p: any) => boolean } = {
+      dp: (p) => !!p && Array.isArray(p.deps) && !!p.showcase && typeof p.showcase === "object" && Array.isArray(p.showcase.links),
+      rm: (p) => !!p && typeof p === "object" && "readme" in p && "image" in p,
+      nt: (p) => !!p && typeof p === "object" && "stage" in p && "updated" in p,
+    };
+    const out: FilesCache = {};
+    for (const [full, e] of Object.entries(j as Record<string, any>)) {
+      if (!e || e.v !== FILES_PARSE) continue;
+      const r: CachedRepo = { v: FILES_PARSE };
+      for (const k of PARTS) if (e[k] && typeof e[k].id === "string" && ok[k](e[k].p)) (r as any)[k] = { id: e[k].id, p: e[k].p };
+      out[full] = r;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/** Which of a repo's files must be read now, and the parts already known (from the cache, or empty for a file the sync doesn't read). */
+export function planFiles(n: GqlRepo, hit: CachedRepo | undefined): { read: FileKey[]; known: Partial<FileParts>; ids: Partial<Record<PartKey, string>> } {
+  const wanted = wantedFiles(n), read: FileKey[] = [], known: Partial<FileParts> = {}, ids: Partial<Record<PartKey, string>> = {};
+  const oid = { dp: n.object?.oid, rm: n.readme?.oid, nt: n.notes?.oid };
+  for (const k of PARTS) {
+    const file: FileKey | null = wanted.includes(k) ? k : k === "nt" && wanted.includes("np") ? "np" : null;
+    if (!file) { (known as any)[k] = PARSE[k](null); continue; } // missing or over its size limit: never read
+    const id = file === "np" ? null : oid[k]; // the repo list doesn't ask the second notes path's id: read it every time
+    if (typeof id === "string" && id) { ids[k] = id; if (hit?.[k]?.id === id) { (known as any)[k] = hit[k]!.p; continue; } }
+    read.push(file);
+  }
+  return { read, known, ids };
 }
 
 const RETRYABLE = new Set(["graphql 502", "graphql 503", "graphql 504"]);
@@ -117,8 +175,9 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (!env.GITHUB_TOKEN) return console.warn("GITHUB_TOKEN missing, skipping GitHub sync");
   const db = env.DB;
 
-  // (1) one GraphQL query per page (<= MAX_REPO_PAGES). Any failure throws before a single write, so a bad sync never deletes data.
-  const nodes: GqlRepo[] = [];
+  // (1) one GraphQL query per page of public repos (<= MAX_REPO_PAGES), then one for private repos. Any failure throws before a
+  // single write, so a bad sync never deletes data.
+  const pubNodes: GqlRepo[] = [];
   let after: string | null = null, more = false, retries = 1;
   const page = async (vars: object): Promise<ReposResp> => {
     try { return await gql<ReposResp>(env, REPOS_QUERY, vars); } catch (e) {
@@ -132,22 +191,48 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   for (let i = 0; i < MAX_REPO_PAGES; i++) {
     const conn: NonNullable<NonNullable<ReposResp["data"]>["viewer"]>["repositories"] | undefined = (await page({ after, n: REPO_PAGE })).data?.viewer?.repositories;
     if (!conn) throw new JobError("parse", "graphql repositories: no data");
-    nodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n));
+    pubNodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n && !n.isPrivate));
     more = conn.pageInfo.hasNextPage;
     if (!more) break;
     after = conn.pageInfo.endCursor;
   }
-  // Wipe guard input and each project's stored file data (the fallback), in one read.
-  const prev = (await db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated FROM projects")
-    .all<{ repo: string; repo_id: string | null } & StoredExtra>()).results;
+  const privConn = (await gql<ReposResp>(env, PRIV_QUERY, {})).data?.viewer?.repositories;
+  if (!privConn) throw new JobError("parse", "graphql private repositories: no data");
+  const privMore = privConn.pageInfo?.hasNextPage ?? true; // no answer about more pages: treat the list as cut, keep the old totals
+  // One list, newest push first, like the change check's, so the stored fingerprint matches the next check's.
+  const nodes = [...pubNodes, ...privConn.nodes.filter((n): n is GqlRepo => !!n && n.isPrivate)]
+    .sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
+  // Wipe guard input and each project's stored file data (the fallback), plus the files cache, in one batch.
+  const [prevRes, cacheRes] = (await db.batch([
+    db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated, url FROM projects"),
+    db.prepare("SELECT value FROM meta WHERE key='files'"),
+  ])) as [D1Result<{ repo: string; repo_id: string | null } & StoredExtra>, D1Result<{ value: string }>];
+  const prev = prevRes.results;
 
   // (2) each public repo's files (.devpulse.json, README, progress notes), in their own call. A failure here never fails the sync:
   // those projects keep what they showed last time, and repos remembered as Scrapped stay hidden.
+  // Only files whose git id changed are read (see FILES_PARSE); the daily 00:00 UTC sync reads them all.
   const byName = new Map(nodes.map((n) => [n.nameWithOwner, n]));
   const candidates = noteCandidates(nodes, Infinity);
-  let fresh = new Map<string, Extra>();
-  try { fresh = await fetchBlobs(env, candidates.slice(0, BLOBS_MAX).map((f) => byName.get(f)!)); } catch (e) { console.warn(`repo files sync failed: ${errCode(e)} (${errDetail(e)}), keeping stored project data`); }
-  const extras = new Map<string, Extra>(prev.map((p) => [p.repo, extraFromRow(p)]));
+  const daily = now.getUTCHours() === 0 && now.getUTCMinutes() === 0;
+  const cache = daily ? {} : readFilesCache(cacheRes.results[0]?.value);
+  const plans = new Map(candidates.slice(0, BLOBS_MAX).map((full) => [full, planFiles(byName.get(full)!, cache[full])]));
+  let texts: Map<string, Partial<Record<FileKey, string | null>>> | null = null;
+  try { texts = await fetchFiles(env, [...plans].map(([full, p]) => ({ full, files: p.read }))); } catch (e) { console.warn(`repo files sync failed: ${errCode(e)} (${errDetail(e)}), keeping stored project data`); }
+  const fresh = new Map<string, Extra>();
+  const nextCache: FilesCache = {};
+  for (const [full, p] of plans) {
+    const t = p.read.length ? texts?.get(full) : {};
+    if (!t) { if (cache[full]) nextCache[full] = cache[full]; continue; } // read failed: keep what it showed, ask again next time
+    const parts = { ...p.known } as FileParts;
+    for (const f of p.read) { const k: PartKey = f === "np" ? "nt" : f; (parts as any)[k] = PARSE[k](t[f]); }
+    fresh.set(full, extraFromParts(parts));
+    const entry: CachedRepo = { v: FILES_PARSE };
+    for (const k of PARTS) { const id = p.ids[k]; if (id) (entry as any)[k] = { id, p: parts[k] }; }
+    nextCache[full] = entry;
+  }
+  // Stored data only for projects whose files weren't read or reused this sync (the fallback; each costs a little CPU).
+  const extras = new Map<string, Extra>(prev.flatMap((p) => (fresh.has(p.repo) ? [] : [[p.repo, extraFromRow(p)] as const])));
   const stale = candidates.some((full) => !fresh.has(full)); // files call failed, or more candidates than BLOBS_MAX
   if (stale) {
     const row = await db.prepare("SELECT value FROM meta WHERE key='scrapped'").first<{ value: string }>();
@@ -162,7 +247,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
 
   const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS, extras);
   if (repos.length === MAX_REPOS) console.warn(`syncing the ${MAX_REPOS} most recently pushed public repos`);
-  if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
+  if (more) console.warn(`public repo list truncated at ${pubNodes.length} repos`);
+  if (privMore) console.warn(`private repo list truncated at ${PRIV_REPOS} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
 
   // Wipe guard: an empty or less-than-half answer while rows exist is a bad response, never a mass delete. It counts the public
@@ -204,8 +290,10 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(hubGaps(repos))),
     // Public repos whose notes say Scrapped: they have no projects row, so this is how they stay hidden when a notes call fails.
     db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(scrapped)),
+    // Each public repo's file results with the git ids they came from (public repos only; the same data its projects row shows).
+    db.prepare("INSERT INTO meta (key,value) VALUES ('files',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(nextCache)),
     // Truncated list = incomplete private totals: keep the previous ones.
-    ...(more ? [] : [
+    ...(privMore ? [] : [
       db.prepare("DELETE FROM totals_private"),
       ...priv.langs.map((l) => db.prepare("INSERT INTO totals_private (lang,bytes,color) VALUES (?,?,?)").bind(l.lang, l.bytes, l.color)),
       // loc is owned by the daily code_frequency slot; this only refreshes counts.

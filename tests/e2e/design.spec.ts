@@ -48,3 +48,20 @@ for (const width of [320, 1280]) {
     expect(sameRow || above).toBe(true);
   });
 }
+
+// Design pass (23 Dec): the Featured tile's empty band above its buttons now holds stage, last push and uptime.
+for (const width of [375, 1280]) {
+  test(`Featured shows stage, last push and uptime above its buttons, inside its tile, at ${width}`, async ({ page }) => {
+    await open(page, width);
+    const facts = page.locator("#tile-featured .ft__facts");
+    await expect(facts.locator("dt")).toHaveText(["Stage", "Last push", "Uptime 30d"]);
+    await expect(facts.locator("dd").first()).toHaveText("Building");
+    await expect(facts.locator("dd").nth(2)).toHaveText("99.87%");
+    const f = (await facts.boundingBox())!;
+    const acts = (await page.locator(".ft__acts").boundingBox())!;
+    const tile = (await page.locator("#tile-featured").boundingBox())!;
+    expect(f.y + f.height).toBeLessThanOrEqual(acts.y);
+    expect(acts.y + acts.height).toBeLessThanOrEqual(tile.y + tile.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}

@@ -1,0 +1,69 @@
+// A sync-sized GitHub answer for the cron CPU check (cron-cpu.check.ts): today's shape of the account, rounded up.
+// 25 public repos with READMEs and progress notes of the sizes seen on 23 Dec 2026, 20 private repos, every list at its query cap.
+// Fixtures only: never shipped. Text is generated markdown (headings, lists, code fences, pictures, a Status block).
+const SIZES: [number, number, boolean][] = [ // README bytes, notes bytes, has .devpulse.json (23 Dec 2026)
+  [23772, 0, false], [6290, 2783, true], [5362, 6615, true], [3370, 8813, true], [9893, 0, false], [4023, 1028, true], [6459, 1050, false],
+  [2827, 1097, false], [8443, 5991, true], [2966, 3734, false], [11292, 3262, false], [17383, 2215, true], [25040, 0, false], [4271, 2303, true],
+  [15760, 0, false], [13527, 22241, true], [9, 0, false], [5482, 3838, false], [4548, 1792, false], [1691, 9991, false], [6243, 2466, true],
+  [8007, 8152, false], [5065, 4138, true], [5081, 11311, true], [5783, 733, false],
+];
+const WORDS = "the hub reads each repo once an hour and keeps what it showed last time when GitHub fails to answer".split(" ");
+function markdown(bytes: number, seed: number, status: boolean): string {
+  const out: string[] = status ? ["# Next session", "", "## Status", `Stage: Building`, `Updated: 2026-12-${10 + (seed % 12)}`, ""] : [`# Project ${seed}`, "", `![cover](docs/img/shot-${seed}.png)`, ""];
+  for (let i = 0; out.join("\n").length < bytes; i++) {
+    const para = Array.from({ length: 40 }, (_, k) => WORDS[(i * 7 + k + seed) % WORDS.length]).join(" ");
+    if (i % 6 === 0) out.push(`## Section ${i}`, "");
+    if (i % 5 === 4) out.push("```ts", "const x = await fetch(url); // not part of the excerpt", "```", "");
+    else if (i % 4 === 3) out.push(`- ${para.slice(0, 80)}`, `- ${para.slice(80, 160)}`, "");
+    else out.push(para + ".", "");
+  }
+  return out.join("\n").slice(0, bytes);
+}
+const commit = (r: string, k: number) => ({ oid: `${r}-${k}`.padEnd(40, "0"), messageHeadline: `Fix the thing in ${r} (${k})`, committedDate: new Date(Date.UTC(2026, 11, 22, 12) - k * 3600e3).toISOString(), url: `https://github.com/vincentwesley/${r}/commit/${k}`, author: { name: "vincentwesley", user: { login: "vincentwesley" } } });
+const LANGS = ["TypeScript", "JavaScript", "CSS", "HTML", "Rust", "Python", "GLSL", "Shell", "Go", "Svelte"];
+
+export function cronFixture() {
+  const files = new Map<string, { dp: string | null; rm: string | null; nt: string | null }>();
+  const nodes = [
+    ...SIZES.map(([rm, nt, dp], i) => ({ name: `public-${i}`, isPrivate: false, rm, nt, dp })),
+    ...Array.from({ length: 20 }, (_, i) => ({ name: `private-${i}`, isPrivate: true, rm: 4000, nt: 3000, dp: false })),
+  ].map(({ name, isPrivate, rm, nt, dp }, i) => {
+    const text = { rm: rm ? markdown(rm, i, false) : null, nt: nt ? markdown(nt, i, true) : null, dp: dp ? JSON.stringify({ showcase: { tagline: `Project ${i}, one line`, image: `docs/img/shot-${i}.png`, site: `https://${name}.pages.dev` } }) : null };
+    files.set(`vincentwesley/${name}`, text);
+    const size = (t: string | null) => (t == null ? null : { byteSize: new TextEncoder().encode(t).length, oid: `oid-${i}-${t.length}` });
+    return {
+      id: `R_${i}`, nameWithOwner: `vincentwesley/${name}`, name, isPrivate, isArchived: false, updatedAt: "2026-12-22T12:00:00Z",
+      description: `Description of ${name}, a project that does one thing well`, homepageUrl: i % 3 ? null : `https://${name}.pages.dev`,
+      repositoryTopics: { nodes: Array.from({ length: 6 }, (_, k) => ({ topic: { name: `topic-${k}` } })) }, stargazerCount: i, forkCount: 0,
+      createdAt: "2026-11-01T00:00:00Z", pushedAt: new Date(Date.UTC(2026, 11, 22, 12) - i * 3600e3).toISOString(), primaryLanguage: { name: "TypeScript" },
+      languages: { edges: LANGS.map((l, k) => ({ size: 100_000 - k * 9000, node: { name: l, color: "#3178c6" } })) },
+      latestRelease: i % 4 ? null : { tagName: "v1.0.0", publishedAt: "2026-12-01T00:00:00Z" }, licenseInfo: { spdxId: "MIT", name: "MIT License" },
+      object: size(text.dp), readme: size(text.rm), notes: size(text.nt),
+      defaultBranchRef: { target: { statusCheckRollup: { state: "SUCCESS" }, history: { totalCount: 300 + i, nodes: Array.from({ length: 10 }, (_, k) => commit(name, k)) } } },
+    };
+  });
+  const PAGE = 35;
+  const cache = new Map<string, string>(); // answers are built once, so the timed runs see only the Worker's own work
+  const answer = (query: string, variables: Record<string, unknown>): string => {
+    const key = query + JSON.stringify(variables);
+    if (!cache.has(key)) cache.set(key, build(query, variables));
+    return cache.get(key)!;
+  };
+  const build = (query: string, variables: Record<string, unknown>): string => {
+    if (query.startsWith("query($o0")) {
+      const data: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(variables)) if (k.startsWith("n")) {
+        const f = files.get(`vincentwesley/${v}`)!;
+        data[`r${k.slice(1)}`] = { dp: f.dp == null ? null : { text: f.dp }, rm: f.rm == null ? null : { text: f.rm }, nt: f.nt == null ? null : { text: f.nt } };
+      }
+      return JSON.stringify({ data });
+    }
+    if (query.includes("contributionCalendar")) return JSON.stringify({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: Array.from({ length: 53 }, (_, w) => ({ contributionDays: Array.from({ length: 7 }, (_, d) => ({ date: new Date(Date.UTC(2025, 11, 22) + (w * 7 + d) * 864e5).toISOString().slice(0, 10), contributionCount: d })) })) } } } } });
+    if (query.startsWith("query{viewer")) return JSON.stringify({ data: { viewer: { repositories: { nodes: nodes.map(({ id, nameWithOwner, pushedAt, updatedAt, isPrivate, isArchived }) => ({ id, nameWithOwner, pushedAt, updatedAt, isPrivate, isArchived, defaultBranchRef: { target: { statusCheckRollup: { state: "SUCCESS" } } } })) } } } });
+    const start = variables.after ? Number(variables.after) : 0;
+    const slice = nodes.slice(start, start + PAGE);
+    return JSON.stringify({ data: { viewer: { repositories: { pageInfo: { hasNextPage: start + PAGE < nodes.length, endCursor: String(start + PAGE) }, nodes: slice } } } });
+  };
+  const prevRows = nodes.filter((n) => !n.isPrivate).map((n) => ({ repo: n.nameWithOwner, repo_id: n.id, deps: "[]", tagline: null, featured: 0, cover_path: null, links_json: "[]", readme_excerpt: "x", stage: "Building", stage_updated: "2026-12-20", url: n.homepageUrl }));
+  return { nodes, answer, prevRows, texts: [...files.values()].slice(0, SIZES.length) };
+}

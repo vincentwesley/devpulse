@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import { CODEFREQ_MAX, CODEFREQ_WEEKS, LOC_RETRY_GAP_S, LOC_RETRY_MAX } from "./config";
 import { API, gql, ghHeaders, TOPICS } from "./github";
 import { isEligible } from "./lib/github-parse";
-import { pool, TIMEOUT_MS } from "./lib/http";
+import { discard, pool, TIMEOUT_MS } from "./lib/http";
 
 // Private list is one page (100). More than that, or more than PRIV_QUOTA eligible, leaves the stored aggregate untouched.
 const PRIV_QUOTA = 10;
@@ -35,7 +35,7 @@ const fetchFreq = (env: Env, targets: { repo: string; priv: boolean }[]) => {
   return pool(targets, 5, async (t): Promise<Out> => {
     try {
       const r = await fetch(`${API}/repos/${t.repo}/stats/code_frequency`, { headers: h, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      return { ...t, code: r.status, body: r.status === 200 ? await r.json() : undefined };
+      return { ...t, code: r.status, body: r.status === 200 ? await r.json() : (discard(r), undefined) };
     } catch { return { ...t, code: 0 }; } // never log the error: it may carry a private repo name
   });
 };

@@ -3,7 +3,8 @@ import minor from "../fixtures/statuspage/minor.json";
 import none from "../fixtures/statuspage/none.json";
 import invalid from "../fixtures/statuspage/invalid.json";
 import { parseStatuspage } from "../../src/worker/lib/statuspage";
-import { checkStatuspage, runUptime } from "../../src/worker/uptime";
+import { checkProject, checkStatuspage, runUptime } from "../../src/worker/uptime";
+import { discard } from "../../src/worker/lib/http";
 import { route } from "../../src/worker/routes/projects";
 import type { Env } from "../../src/worker/env";
 
@@ -158,5 +159,20 @@ describe("request options", () => {
     expect(seen).toHaveLength(2);
     expect(seen.every((i) => (i.headers as Record<string, string>)["User-Agent"].startsWith("DevPulse/1.0"))).toBe(true);
     expect(seen[0].redirect).toBe("manual");
+  });
+});
+
+describe("unread bodies", () => {
+  it("drops a checked site's body (only the status counts) and never throws on a body already read", async () => {
+    let cancelled = 0;
+    const body = new ReadableStream({ pull(c) { c.enqueue(new TextEncoder().encode("<html>")); }, cancel() { cancelled++; } });
+    vi.stubGlobal("fetch", async () => new Response(body, { status: 200 }));
+    const c = await checkProject("o/a", "https://a.test");
+    expect(c).toMatchObject({ ok: 1, status: 200 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(cancelled).toBe(1);
+    const used = new Response("x"); await used.text();
+    expect(() => discard(used)).not.toThrow();
+    vi.unstubAllGlobals();
   });
 });

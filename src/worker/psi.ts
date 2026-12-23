@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { MAX_SITES, PSI_TIMEOUT_MS } from "./config";
-import { pool } from "./lib/http";
+import { discard, pool } from "./lib/http";
 
 const PSI = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed";
 const CATS = ["performance", "accessibility", "best-practices", "seo"] as const;
@@ -32,7 +32,7 @@ export async function runPsi(env: Env, now = new Date()): Promise<void> {
     for (const c of CATS) qs.append("category", c);
     if (env.PSI_KEY) qs.set("key", env.PSI_KEY);
     const r = await fetch(`${PSI}?${qs}`, { signal: AbortSignal.timeout(PSI_TIMEOUT_MS) });
-    if (!r.ok) throw new Error(`psi ${p.repo} ${r.status}`); // status only; the URL may hold the key
+    if (!r.ok) throw (discard(r), new Error(`psi ${p.repo} ${r.status}`)); // status only; the URL may hold the key
     const s = parsePsi(await r.json());
     if (!s) throw new Error(`psi ${p.repo} unparseable`);
     return env.DB.prepare(

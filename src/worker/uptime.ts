@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { LATENCY_POINTS, MAX_SITES, MAX_STATUS_ORIGINS, UPTIME_DAYS, UPTIME_RECHECK_DELAY_MS, UPTIME_RECHECK_HOURLY, UPTIME_RECHECK_MAX } from "./config";
 import { parseDeps } from "./lib/github-parse";
-import { pool, readBounded, TIMEOUT_MS, UA } from "./lib/http";
+import { discard, pool, readBounded, TIMEOUT_MS, UA } from "./lib/http";
 import { isUp, parseStatuspage, type PageStatus } from "./lib/statuspage";
 
 const CONCURRENCY = 5;
@@ -21,6 +21,7 @@ export async function checkProject(repo: string, url: string): Promise<Check> {
     const r = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     status = r.status;
     ok = isUp(r.status) ? 1 : 0;
+    discard(r); // only the status counts
   } catch {}
   return { project: repo, ts: now(), ok, status, ms: Date.now() - t0 };
 }
@@ -73,7 +74,7 @@ export async function checkStatuspage(env: Env, urls: string | string[]): Promis
   let s: PageStatus | null = null;
   try {
     const r = await fetch(`${new URL(list[0]).origin}/api/v2/status.json`, { redirect: "follow", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    const text = r.ok ? await readBounded(r, MAX_JSON) : null;
+    const text = r.ok ? await readBounded(r, MAX_JSON) : (discard(r), null);
     if (text) s = parseStatuspage(JSON.parse(text));
   } catch {}
   await env.DB.batch(list.map((url) => env.DB.prepare(

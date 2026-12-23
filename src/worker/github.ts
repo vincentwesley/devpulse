@@ -2,6 +2,7 @@ import type { Env } from "./env";
 import { BLOBS_MAX, BLOBS_TIMEOUT_MS, COMMITS_KEPT, COMMITS_PER_REPO, GQL_RETRY_DELAY_MS, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX_BYTES, README_MAX_BYTES, REPO_PAGE } from "./config";
 import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
 import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
+import { discard } from "./lib/http";
 
 export const API = "https://api.github.com";
 export const ghHeaders = (env: Env) => ({ Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "devpulse" });
@@ -13,7 +14,7 @@ export async function gql<T>(env: Env, query: string, variables: object, timeout
   } catch (e) { // name the failure in the log: our timeout vs. a network error
     throw new JobError("http", (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? `graphql timeout ${timeoutMs / 1000}s` : "graphql network error");
   }
-  if (!r.ok) throw new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`);
+  if (!r.ok) throw (discard(r), new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`));
   noteExpiry(r);
   const j = (await r.json()) as T & { errors?: { type?: string }[] };
   if (Array.isArray(j.errors) && j.errors.length) throw new JobError(j.errors.some((e) => e?.type === "RATE_LIMITED") ? "rate" : "parse", "graphql errors"); // partial data must never drive deletes

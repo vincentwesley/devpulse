@@ -176,3 +176,18 @@ describe("unread bodies", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("the hub's own uptime", () => {
+  it("is checked through the ASSETS binding: Cloudflare answers a Worker's fetch of its own workers.dev URL with 404", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => { fetched.push(u); return new Response(null, { status: 404 }); }); // error 1042
+    const assets = { fetch: vi.fn(async () => new Response("<!doctype html>", { status: 200 })) } as unknown as Fetcher;
+    const self = { host: "devpulse.vwesley.workers.dev", assets };
+    expect(await checkProject("o/devpulse", "https://DevPulse.vwesley.workers.dev/", self)).toMatchObject({ ok: 1, status: 200 });
+    expect(fetched).toEqual([]);
+    expect(await checkProject("o/other", "https://other.test", self)).toMatchObject({ ok: 0, status: 404 }); // everyone else: a real fetch
+    expect(fetched).toEqual(["https://other.test"]);
+    expect(await checkProject("o/devpulse", "https://devpulse.vwesley.workers.dev", { host: null, assets })).toMatchObject({ ok: 0 }); // no SELF_URL: as before
+    vi.unstubAllGlobals();
+  });
+});

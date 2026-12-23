@@ -51,11 +51,15 @@ function apply(db: D1Database, outs: Out[], privListed: boolean, now: Date): D1P
       else if (!EMPTY.includes(o.code)) privOk = false;
     } else if (p) {
       stmts.push(
+        db.prepare("DELETE FROM meta WHERE key=?").bind(`loc_stale:${o.repo}`),
         db.prepare("UPDATE projects SET loc=? WHERE repo=?").bind(p.loc, o.repo),
         db.prepare("DELETE FROM code_freq WHERE repo=?").bind(o.repo),
         db.prepare(`INSERT INTO code_freq (repo,week,"add","del") SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]') FROM json_each(?2)`).bind(o.repo, JSON.stringify(p.series)),
       );
-    } else if (EMPTY.includes(o.code)) stmts.push(db.prepare("UPDATE projects SET loc=0 WHERE repo=? AND loc IS NULL").bind(o.repo)); // final: stop retrying it
+    } else if (EMPTY.includes(o.code)) stmts.push(db.prepare("UPDATE projects SET loc=0 WHERE repo=? AND loc IS NULL").bind(o.repo), db.prepare("DELETE FROM meta WHERE key=?").bind(`loc_stale:${o.repo}`)); // final: stop retrying it
+    // 202: GitHub is computing new stats (it does after every push). Mark the repo so the 15-minute retry fetches it again soon;
+    // before this only never-counted repos were retried, so an active repo kept the figure from its first day for good.
+    else if (o.code === 202) stmts.push(setMeta(db, `loc_stale:${o.repo}`, "1"));
   }
   if (privOk) stmts.push(db.prepare("INSERT INTO private_agg (id,loc) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET loc=excluded.loc").bind(privLoc), setMeta(db, "loc_priv_done", day(now)));
   return stmts;
@@ -87,7 +91,7 @@ export async function syncLoc(env: Env, now = new Date()): Promise<void> {
 
 /**
  * Hourly + 15-min slots: finish what the daily pass left pending (typically 202). At most LOC_RETRY_MAX fetches in total.
- * Public repos with loc IS NULL go first (never-attempted before retried, newest push first), each at most once per
+ * Pending = loc IS NULL, or a 202 since the last good answer (`meta` loc_stale:<repo>). Repos with loc IS NULL go first (never-attempted before retried, newest push first), each at most once per
  * LOC_RETRY_GAP_S (`meta` loc_try:<repo>). Only when none are pending does the private aggregate get a turn, and only if
  * the list call plus every private repo fit the cap (bigger lists wait for the daily pass). `loc_priv_done` = UTC day
  * that needs no more private tries.
@@ -96,7 +100,8 @@ export async function retryLoc(env: Env, now = new Date()): Promise<void> {
   if (!env.GITHUB_TOKEN) return;
   const db = env.DB, t = String(Math.floor(now.getTime() / 1000)), cut = Number(t) - LOC_RETRY_GAP_S;
   const pend = (await db.prepare(
-    "SELECT p.repo FROM projects p LEFT JOIN meta m ON m.key = 'loc_try:' || p.repo WHERE p.loc IS NULL AND (m.value IS NULL OR CAST(m.value AS INTEGER) < ?) ORDER BY m.value IS NOT NULL, p.pushed_at DESC LIMIT ?",
+    "SELECT p.repo FROM projects p LEFT JOIN meta m ON m.key = 'loc_try:' || p.repo LEFT JOIN meta s ON s.key = 'loc_stale:' || p.repo " +
+      "WHERE (p.loc IS NULL OR s.key IS NOT NULL) AND (m.value IS NULL OR CAST(m.value AS INTEGER) < ?) ORDER BY p.loc IS NOT NULL, m.value IS NOT NULL, p.pushed_at DESC LIMIT ?",
   ).bind(cut, LOC_RETRY_MAX).all<{ repo: string }>()).results.slice(0, LOC_RETRY_MAX);
   let targets = pend.map((r) => ({ repo: r.repo, priv: false }));
   const stmts = targets.map((x) => setMeta(db, `loc_try:${x.repo}`, t));

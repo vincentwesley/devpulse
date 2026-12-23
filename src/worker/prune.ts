@@ -19,7 +19,8 @@ export async function pruneChecks(env: Env): Promise<void> {
     env.DB.prepare("DELETE FROM lighthouse WHERE week < ?").bind(isoWeek(new Date(cutoff * 1000))),
     ...["checks", "daily_uptime", "incidents", "lighthouse"].map(orphan),
     env.DB.prepare("DELETE FROM uptime_summary WHERE updated_at < ?").bind(t - GRACE_S), // sites no longer monitored
-    env.DB.prepare("DELETE FROM meta WHERE key LIKE 'loc_try:%' AND substr(key, 10) NOT IN (SELECT repo FROM projects)"), // substr from 10 = after 'loc_try:'
+    env.DB.prepare("DELETE FROM meta WHERE key LIKE 'loc_try:%' AND substr(key, 9) NOT IN (SELECT repo FROM projects)"), // substr is 1-based: from 9 = after the 8 characters of 'loc_try:' (10 cut the first letter, so every mark went)
+    env.DB.prepare("DELETE FROM meta WHERE key LIKE 'loc_stale:%' AND substr(key, 11) NOT IN (SELECT repo FROM projects)"), // from 11 = after the 10 characters of 'loc_stale:'
     env.DB.prepare("DELETE FROM repo_alias WHERE repo NOT IN (SELECT repo FROM projects)"),
     // Heartbeats of jobs the cron no longer runs (an older deploy's): they would sit in /api/health with an ever-growing age.
     env.DB.prepare(`DELETE FROM jobs WHERE job NOT IN (${JOBS.map(() => "?").join(",")})`).bind(...JOBS),

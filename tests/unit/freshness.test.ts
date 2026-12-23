@@ -189,6 +189,13 @@ describe("orphan cleanup", () => {
     await pruneChecks(env);
     expect(rows(raw, "SELECT job FROM jobs ORDER BY job").map((r: any) => r.job)).toEqual(["github", "loc", "posts", "prune", "psi", "uptime"]);
   });
+  it("drops line-count retry marks of repos the hub no longer lists", async () => {
+    const { env, raw } = mk();
+    raw.exec("INSERT INTO projects (repo,name,updated_at) VALUES ('o/live','live','x')");
+    raw.exec("INSERT INTO meta (key,value) VALUES ('loc_stale:o/live','1'),('loc_stale:o/gone','1'),('loc_try:o/live','1'),('loc_try:o/gone','1'),('loc_try:@priv','1')");
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT key FROM meta WHERE key LIKE 'loc_%' ORDER BY key").map((r: any) => r.key)).toEqual(["loc_stale:o/live", "loc_try:o/live"]);
+  });
 });
 
 describe("heartbeat", () => {

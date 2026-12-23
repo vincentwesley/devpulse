@@ -13,12 +13,17 @@ export interface Check { project: string; ts: number; ok: number; status: number
 export interface Recheck { max: number; run: (c: Check) => Promise<Check> }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function checkProject(repo: string, url: string): Promise<Check> {
+const hostOf = (u: string | undefined): string | null => { try { return u ? new URL(u).host.toLowerCase() : null; } catch { return null; } };
+
+/** `self` = the hub's own ASSETS binding, used when `url` is the hub itself (SELF_URL): Cloudflare refuses a Worker's fetch of
+ *  its own workers.dev URL (error 1042, HTTP 404), so a real fetch would always say "down". */
+export async function checkProject(repo: string, url: string, self?: { host: string | null; assets: Fetcher }): Promise<Check> {
   const t0 = Date.now();
   let status: number | null = null;
   let ok = 0;
   try {
-    const r = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const own = !!self?.host && hostOf(url) === self.host;
+    const r = own ? await self!.assets.fetch(new Request(url, { redirect: "manual" })) : await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     status = r.status;
     ok = isUp(r.status) ? 1 : 0;
     discard(r); // only the status counts
@@ -90,10 +95,11 @@ export async function runUptime(env: Env, withStatuspages = false): Promise<void
   // ponytail: only the MAX_SITES most recently pushed sites are monitored (subrequest cap); raise with a paid plan.
   const sites = results.filter((p) => p.url).slice(0, MAX_SITES);
   const urlOf = new Map(sites.map((p) => [p.repo, p.url!]));
-  const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!));
+  const self = { host: hostOf(env.SELF_URL), assets: env.ASSETS };
+  const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!, self));
   await recordChecks(env, checks, {
     max: withStatuspages ? UPTIME_RECHECK_HOURLY : UPTIME_RECHECK_MAX,
-    run: async (c) => (await sleep(UPTIME_RECHECK_DELAY_MS), checkProject(c.project, urlOf.get(c.project)!)),
+    run: async (c) => (await sleep(UPTIME_RECHECK_DELAY_MS), checkProject(c.project, urlOf.get(c.project)!, self)),
   });
   if (!withStatuspages) return;
   const byOrigin = new Map<string, string[]>();

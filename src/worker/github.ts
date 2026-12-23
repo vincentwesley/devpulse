@@ -27,7 +27,7 @@ primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){ed
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
 object(expression:"HEAD:.devpulse.json"){...on Blob{byteSize oid}} readme:object(expression:"HEAD:README.md"){...on Blob{byteSize oid}}
 notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{byteSize oid}}
-defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate url author{name user{login}}}}}}}
+defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate author{name user{login}}}}}}}
 }}}}`;
 // File text for up to BLOBS_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in),
 // and only the files the repo list showed to exist within the size limits.
@@ -214,7 +214,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     for (const k of PARTS) { const id = p.ids[k]; if (id) (entry as any)[k] = { id, p: parts[k] }; }
     nextCache[full] = entry;
   }
-  const extras = new Map<string, Extra>(prev.map((p) => [p.repo, extraFromRow(p)]));
+  // Stored data only for projects whose files weren't read or reused this sync (the fallback; each costs a little CPU).
+  const extras = new Map<string, Extra>(prev.flatMap((p) => (fresh.has(p.repo) ? [] : [[p.repo, extraFromRow(p)] as const])));
   const stale = candidates.some((full) => !fresh.has(full)); // files call failed, or more candidates than BLOBS_MAX
   if (stale) {
     const row = await db.prepare("SELECT value FROM meta WHERE key='scrapped'").first<{ value: string }>();

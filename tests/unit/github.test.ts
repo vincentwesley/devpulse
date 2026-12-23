@@ -247,3 +247,14 @@ describe("mapRepos eligible count", () => {
     expect(r.eligible).toBe(5);
   });
 });
+
+describe("lighter repo list (cron CPU)", () => {
+  it("builds each commit's address from the repo and id, since the list no longer asks for it", () => {
+    const n = { nameWithOwner: "o/hub", name: "hub", isPrivate: false, repositoryTopics: { nodes: [] }, defaultBranchRef: { target: { history: { totalCount: 1, nodes: [{ oid: "abc123", messageHeadline: "m", committedDate: "2026-10-01T00:00:00Z", author: { name: "a" } }] } } } } as GqlRepo;
+    expect(mapRepos([n]).pub[0].commits[0].url).toBe("https://github.com/o/hub/commit/abc123");
+  });
+  it("treats a missing homepage as no site without parsing it", () => {
+    for (const u of [null, undefined, ""]) expect(isHttps(u)).toBe(false);
+    expect(isHttps("https://x.test")).toBe(true);
+  });
+});

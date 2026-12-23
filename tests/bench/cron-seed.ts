@@ -19,7 +19,7 @@ function markdown(bytes: number, seed: number, status: boolean): string {
   }
   return out.join("\n").slice(0, bytes);
 }
-const commit = (r: string, k: number) => ({ oid: `${r}-${k}`.padEnd(40, "0"), messageHeadline: `Fix the thing in ${r} (${k})`, committedDate: new Date(Date.UTC(2026, 11, 22, 12) - k * 3600e3).toISOString(), url: `https://github.com/vincentwesley/${r}/commit/${k}`, author: { name: "vincentwesley", user: { login: "vincentwesley" } } });
+const commit = (r: string, k: number) => ({ oid: `${r}-${k}`.padEnd(40, "0"), messageHeadline: `Fix the thing in ${r} (${k})`, committedDate: new Date(Date.UTC(2026, 11, 22, 12) - k * 3600e3).toISOString(), author: { name: "vincentwesley", user: { login: "vincentwesley" } } });
 const LANGS = ["TypeScript", "JavaScript", "CSS", "HTML", "Rust", "Python", "GLSL", "Shell", "Go", "Svelte"];
 
 export function cronFixture() {
@@ -53,8 +53,10 @@ export function cronFixture() {
     if (query.startsWith("query($o0")) {
       const data: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(variables)) if (k.startsWith("n")) {
-        const f = files.get(`vincentwesley/${v}`)!;
-        data[`r${k.slice(1)}`] = { dp: f.dp == null ? null : { text: f.dp }, rm: f.rm == null ? null : { text: f.rm }, nt: f.nt == null ? null : { text: f.nt } };
+        const f = files.get(`vincentwesley/${v}`)!, i = k.slice(1);
+        const field = query.split(new RegExp(`\\br${i}:repository`))[1]?.split(/ r\d+:repository/)[0] ?? ""; // only the files asked for
+        const blob = (t: string | null) => (t == null ? null : { text: t, byteSize: t.length });
+        data[`r${i}`] = Object.fromEntries((["dp", "rm", "nt", "np"] as const).filter((x) => field.includes(`${x}:`)).map((x) => [x, blob(x === "np" ? null : f[x])]));
       }
       return JSON.stringify({ data });
     }

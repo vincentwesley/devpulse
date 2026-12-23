@@ -6,7 +6,8 @@ const IGNORE = "devpulse-ignore";
 export const MAX_DEPS_FILE = 8 * 1024;
 
 export const isHttps = (u: string | null | undefined): boolean => {
-  try { return new URL(u ?? "").protocol === "https:"; } catch { return false; }
+  if (!u) return false; // most repos have no homepage: skip the URL parser's throw (the cron has 10 ms of CPU)
+  try { return new URL(u).protocol === "https:"; } catch { return false; }
 };
 
 /** Valid https homepage or null (= no site to monitor). */
@@ -313,6 +314,9 @@ const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_update
 export const noteCandidates = (nodes: GqlRepo[], max: number): string[] =>
   selectProjects(nodes.map((n) => toRepo(n)), max).map((r) => r.full_name);
 
+/** GitHub's own address for a commit (the repo list no longer asks for it: about 85 bytes per commit, 450 commits a sync). */
+export const commitUrl = (full: string, oid: string): string => `https://github.com/${full}/commit/${oid}`;
+
 function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Extra): PubRepo {
   const t = n.defaultBranchRef?.target;
   return {
@@ -328,7 +332,7 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Ex
     showcase: x.showcase,
     readme: x.readme, // public repos only: mapPublic never runs for private ones
     commits: (t?.history?.nodes ?? []).flatMap((c) =>
-      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: (c.messageHeadline ?? "").split("\n")[0], url: c.url ?? "", author: c.author?.user?.login ?? c.author?.name ?? "unknown", ts: c.committedDate ?? "" }] : []),
+      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: (c.messageHeadline ?? "").split("\n")[0], url: c.url ?? commitUrl(n.nameWithOwner, c.oid), author: c.author?.user?.login ?? c.author?.name ?? "unknown", ts: c.committedDate ?? "" }] : []),
   };
 }
 

@@ -62,9 +62,11 @@ export function cronFixture() {
     }
     if (query.includes("contributionCalendar")) return JSON.stringify({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: Array.from({ length: 53 }, (_, w) => ({ contributionDays: Array.from({ length: 7 }, (_, d) => ({ date: new Date(Date.UTC(2025, 11, 22) + (w * 7 + d) * 864e5).toISOString().slice(0, 10), contributionCount: d })) })) } } } } });
     if (query.startsWith("query{viewer")) return JSON.stringify({ data: { viewer: { repositories: { nodes: nodes.map(({ id, nameWithOwner, pushedAt, updatedAt, isPrivate, isArchived }) => ({ id, nameWithOwner, pushedAt, updatedAt, isPrivate, isArchived, defaultBranchRef: { target: { statusCheckRollup: { state: "SUCCESS" } } } })) } } } });
+    if (query.includes("privacy:PRIVATE")) return JSON.stringify({ data: { viewer: { repositories: { pageInfo: { hasNextPage: false }, nodes: nodes.filter((n) => n.isPrivate).map((n) => ({ id: n.id, nameWithOwner: n.nameWithOwner, name: n.name, isPrivate: true, isArchived: false, updatedAt: n.updatedAt, pushedAt: n.pushedAt, repositoryTopics: n.repositoryTopics, languages: n.languages, defaultBranchRef: { target: { statusCheckRollup: { state: "SUCCESS" }, history: { totalCount: n.defaultBranchRef.target.history.totalCount } } } })) } } } });
+    const pub = nodes.filter((n) => !n.isPrivate);
     const start = variables.after ? Number(variables.after) : 0;
-    const slice = nodes.slice(start, start + PAGE);
-    return JSON.stringify({ data: { viewer: { repositories: { pageInfo: { hasNextPage: start + PAGE < nodes.length, endCursor: String(start + PAGE) }, nodes: slice } } } });
+    const slice = pub.slice(start, start + PAGE);
+    return JSON.stringify({ data: { viewer: { repositories: { pageInfo: { hasNextPage: start + PAGE < pub.length, endCursor: String(start + PAGE) }, nodes: slice } } } });
   };
   const prevRows = nodes.filter((n) => !n.isPrivate).map((n) => ({ repo: n.nameWithOwner, repo_id: n.id, deps: "[]", tagline: null, featured: 0, cover_path: null, links_json: "[]", readme_excerpt: "x", stage: "Building", stage_updated: "2026-12-20", url: n.homepageUrl }));
   return { nodes, answer, prevRows, texts: [...files.values()].slice(0, SIZES.length) };

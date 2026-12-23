@@ -22,13 +22,22 @@ export async function gql<T>(env: Env, query: string, variables: object, timeout
 }
 
 export const TOPICS = "repositoryTopics(first:20){nodes{topic{name}}}";
-const REPOS_QUERY = `query($after:String,$n:Int!){viewer{repositories(first:$n,after:$after,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{
+// Public repos: everything a project row shows. Private repos come from PRIV_QUERY below with only what the private totals need,
+// so their commit messages never reach the Worker and the biggest answer of a sync is about a quarter smaller (cron CPU).
+const REPOS_QUERY = `query($after:String,$n:Int!){viewer{repositories(first:$n,after:$after,privacy:PUBLIC,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{
 id nameWithOwner name isPrivate isArchived updatedAt description homepageUrl ${TOPICS} stargazerCount forkCount createdAt pushedAt
 primaryLanguage{name} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
 latestRelease{tagName publishedAt} licenseInfo{spdxId name}
 object(expression:"HEAD:.devpulse.json"){...on Blob{byteSize oid}} readme:object(expression:"HEAD:README.md"){...on Blob{byteSize oid}}
 notes:object(expression:"HEAD:docs/next-session.md"){...on Blob{byteSize oid}}
 defaultBranchRef{target{...on Commit{statusCheckRollup{state} history(first:10){totalCount nodes{oid messageHeadline committedDate author{name user{login}}}}}}}
+}}}}`;
+// Private repos: counts and language bytes only (plus the fields the change-check fingerprint hashes). One page of 100: a longer
+// list keeps the previous private totals, as a cut list always has.
+const PRIV_REPOS = 100;
+const PRIV_QUERY = `query{viewer{repositories(first:${PRIV_REPOS},privacy:PRIVATE,ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage} nodes{
+id nameWithOwner name isPrivate isArchived updatedAt pushedAt ${TOPICS} languages(first:10,orderBy:{field:SIZE,direction:DESC}){edges{size node{name color}}}
+defaultBranchRef{target{...on Commit{statusCheckRollup{state} history{totalCount}}}}
 }}}}`;
 // File text for up to BLOBS_MAX public repos in one call: aliased lookups, names passed as variables (never spliced in),
 // and only the files the repo list showed to exist within the size limits.
@@ -166,8 +175,9 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (!env.GITHUB_TOKEN) return console.warn("GITHUB_TOKEN missing, skipping GitHub sync");
   const db = env.DB;
 
-  // (1) one GraphQL query per page (<= MAX_REPO_PAGES). Any failure throws before a single write, so a bad sync never deletes data.
-  const nodes: GqlRepo[] = [];
+  // (1) one GraphQL query per page of public repos (<= MAX_REPO_PAGES), then one for private repos. Any failure throws before a
+  // single write, so a bad sync never deletes data.
+  const pubNodes: GqlRepo[] = [];
   let after: string | null = null, more = false, retries = 1;
   const page = async (vars: object): Promise<ReposResp> => {
     try { return await gql<ReposResp>(env, REPOS_QUERY, vars); } catch (e) {
@@ -181,11 +191,17 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   for (let i = 0; i < MAX_REPO_PAGES; i++) {
     const conn: NonNullable<NonNullable<ReposResp["data"]>["viewer"]>["repositories"] | undefined = (await page({ after, n: REPO_PAGE })).data?.viewer?.repositories;
     if (!conn) throw new JobError("parse", "graphql repositories: no data");
-    nodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n));
+    pubNodes.push(...conn.nodes.filter((n): n is GqlRepo => !!n && !n.isPrivate));
     more = conn.pageInfo.hasNextPage;
     if (!more) break;
     after = conn.pageInfo.endCursor;
   }
+  const privConn = (await gql<ReposResp>(env, PRIV_QUERY, {})).data?.viewer?.repositories;
+  if (!privConn) throw new JobError("parse", "graphql private repositories: no data");
+  const privMore = privConn.pageInfo?.hasNextPage ?? true; // no answer about more pages: treat the list as cut, keep the old totals
+  // One list, newest push first, like the change check's, so the stored fingerprint matches the next check's.
+  const nodes = [...pubNodes, ...privConn.nodes.filter((n): n is GqlRepo => !!n && n.isPrivate)]
+    .sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
   // Wipe guard input and each project's stored file data (the fallback), plus the files cache, in one batch.
   const [prevRes, cacheRes] = (await db.batch([
     db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated, url FROM projects"),
@@ -231,7 +247,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
 
   const { pub: repos, priv, eligible } = mapRepos(nodes, MAX_REPOS, extras);
   if (repos.length === MAX_REPOS) console.warn(`syncing the ${MAX_REPOS} most recently pushed public repos`);
-  if (more) console.warn(`repo list truncated at ${nodes.length} repos, keeping previous private aggregates`);
+  if (more) console.warn(`public repo list truncated at ${pubNodes.length} repos`);
+  if (privMore) console.warn(`private repo list truncated at ${PRIV_REPOS} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
 
   // Wipe guard: an empty or less-than-half answer while rows exist is a bad response, never a mass delete. It counts the public
@@ -276,7 +293,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     // Each public repo's file results with the git ids they came from (public repos only; the same data its projects row shows).
     db.prepare("INSERT INTO meta (key,value) VALUES ('files',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(nextCache)),
     // Truncated list = incomplete private totals: keep the previous ones.
-    ...(more ? [] : [
+    ...(privMore ? [] : [
       db.prepare("DELETE FROM totals_private"),
       ...priv.langs.map((l) => db.prepare("INSERT INTO totals_private (lang,bytes,color) VALUES (?,?,?)").bind(l.lang, l.bytes, l.color)),
       // loc is owned by the daily code_frequency slot; this only refreshes counts.

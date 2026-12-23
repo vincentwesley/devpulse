@@ -59,6 +59,21 @@ describe("change check", () => {
   });
 });
 
+describe("change check with separate public and private lists", () => {
+  it("stores the same fingerprint the next check computes, with private and public pushes interleaved", async () => {
+    world.status = 200;
+    const { env } = mk();
+    const at = (d: number) => ({ pushedAt: `2026-10-0${d}T00:00:00Z` });
+    world.nodes = [node("A", "alpha", at(9)), node("P", "secret", { ...at(8), isPrivate: true }), node("B", "beta", at(7)), node("Q", "hidden", { ...at(6), isPrivate: true })];
+    const q = stub();
+    await githubTick(env, T, false); // empty meta: check + full sync (public pages, then the private list)
+    expect(q.some((x) => x.includes("privacy:PRIVATE"))).toBe(true);
+    q.length = 0;
+    await githubTick(env, T, false);
+    expect(q.length).toBe(1); // same data: the check alone
+  });
+});
+
 describe("wipe guard", () => {
   it("refuses an empty or less-than-half result, keeps every row, allows exactly half", async () => {
     const { env, raw } = mk();

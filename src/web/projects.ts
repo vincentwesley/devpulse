@@ -346,6 +346,12 @@ document.addEventListener("keydown", (e) => {
     q.focus();
     return;
   }
+  if (e.key === "v") {
+    e.preventDefault();
+    const ks = LAYOUTS.map(([k]) => k);
+    setLayout(ks[(ks.indexOf(view.layout) + 1) % ks.length]);
+    return;
+  }
   if (e.key !== "j" && e.key !== "k") return;
   const ls = links();
   if (!ls.length) return;

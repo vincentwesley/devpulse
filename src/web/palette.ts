@@ -13,7 +13,7 @@ const SECTIONS: [string, string][] = [
 ];
 const SHORTCUTS: [string, string][] = [
   ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
-  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"],
+  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["v", "Show the projects as a list, board or timeline (in turn)"], ["Enter", "Run the selected result"],
   ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane or project page"],
 ];
 

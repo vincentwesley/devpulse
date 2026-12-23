@@ -190,3 +190,17 @@ test("search highlights its matches in the list, the board and the timeline, and
     expect((await new AxeBuilder({ page }).include("#projects").analyze()).violations).toEqual([]);
   }
 });
+
+test("v shows the list as a board, a timeline, then a list again; not while typing", async ({ page }) => {
+  await open(page);
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press("v");
+  await expect(viewBtn(page, "Board")).toHaveAttribute("aria-pressed", "true");
+  await expect(viewBtn(page, "Board")).toBeFocused();
+  await page.keyboard.press("v");
+  await expect(viewBtn(page, "Timeline")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("v");
+  await expect(viewBtn(page, "List")).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("searchbox", { name: "Search projects" }).fill("v");
+  await expect(viewBtn(page, "List")).toHaveAttribute("aria-pressed", "true");
+});

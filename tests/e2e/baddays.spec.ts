@@ -98,11 +98,15 @@ test.describe("the hub's own API fails after a good load", () => {
     await page.clock.install();
     let down = false;
     await mock(page, {}, () => down);
+    // Slow, missing cover: the page swaps it for the generated tile (with the project's initial) only when the
+    // image fails, which can land after data-loaded. Take the "before" text once the cover has settled.
+    await page.route("**/img/*", async (r) => { await new Promise((res) => setTimeout(res, 300)); await r.fulfill({ status: 404, body: "" }); });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/p/Alpha");
     const h = page.getByRole("heading", { level: 1, name: "Alpha" });
     await expect(h).toBeVisible();
     await loaded(page);
+    await expect(page.locator("main .sc-tile.sc-media--lg")).toBeVisible();
     const main = await page.locator("main").innerText();
 
     down = true;

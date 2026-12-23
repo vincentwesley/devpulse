@@ -129,3 +129,41 @@ for (const theme of ["dark", "light"]) {
     });
   }
 }
+
+test.describe("Previous / Next project", () => {
+  test("phone page: flips through the list in its order; Back returns", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await open(page, "/p/Alpha");
+    const step = page.getByRole("navigation", { name: "Other projects" });
+    await expect(step.getByRole("link", { name: /^Previous project/ })).toHaveCount(0); // first in the list
+    await step.getByRole("link", { name: "Next project Beta <b>x</b>" }).click();
+    await expect(page).toHaveURL(/\/p\/Beta/);
+    await expect(page.locator("#pp h1")).toHaveText("Beta <b>x</b>");
+    await expect(page.locator("#pp h1")).toBeFocused();
+    await expect(step.getByRole("link", { name: "Previous project Alpha" })).toBeVisible();
+    await expect(step.getByRole("link", { name: "Next project NoSite" })).toBeVisible();
+    await page.goBack();
+    await expect(page.locator("#pp h1")).toHaveText("Alpha");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include("#pp").analyze()).violations).toEqual([]);
+  });
+
+  test("desktop pane: follows the board's order, swaps in place and focuses the new title", async ({ page }) => {
+    await open(page, "/?view=board");
+    await page.locator(".vw-card", { hasText: "Alpha" }).click({ position: { x: 150, y: 50 } });
+    const pane = page.locator("#detail-pane");
+    await expect(pane.getByRole("heading", { level: 3 })).toHaveText("Alpha");
+    // board order: Building (Alpha), then No stage yet (Beta, NoSite, Gamma)
+    await pane.getByRole("link", { name: "Next project Beta <b>x</b>" }).click();
+    await expect(pane.getByRole("heading", { level: 3 })).toHaveText("Beta <b>x</b>");
+    await expect(pane.locator(".dt-title")).toBeFocused();
+    await expect(page.locator(".vw-card", { hasText: "Beta" })).toHaveAttribute("data-sel", "");
+    await page.keyboard.press("Escape");
+    await expect(pane).toBeHidden();
+    // a filter that leaves one project: no neighbours, no links
+    await page.locator("#ledger").getByRole("button", { name: /^Failing/ }).click();
+    await page.locator(".vw-card", { hasText: "Beta" }).click({ position: { x: 150, y: 50 } });
+    await expect(pane.getByRole("heading", { level: 3 })).toHaveText("Beta <b>x</b>");
+    await expect(pane.getByRole("navigation", { name: "Other projects" })).toHaveCount(0);
+  });
+});

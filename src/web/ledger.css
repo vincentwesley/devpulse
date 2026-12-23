@@ -185,3 +185,19 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 .lg-since p { margin: 0; flex: 1 1 16rem; color: var(--fg); }
 .lg-new { display: inline-block; margin-left: var(--s2); padding: 1px 5px; vertical-align: 2px; font: 400 var(--fs-micro)/1.2 var(--font-label); color: var(--accent); border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap; }
 @media (forced-colors: active) { .lg-new { color: CanvasText; } .lg-since { border-left-color: CanvasText; } }
+
+/* Previous / Next project, at the end of the project page and the pane */
+.pp-step { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); padding-top: var(--s4); border-top: var(--rule); grid-column: 1 / -1; }
+.pp-step__a { display: grid; gap: var(--s1); align-content: center; min-height: 44px; min-width: 0; padding: var(--s3); box-sizing: border-box; color: var(--fg); text-decoration: none; border: var(--rule-strong); transition: border-color 160ms var(--ease-out), transform 260ms var(--ease-spring, var(--ease-out)); }
+.pp-step__a--next { text-align: right; grid-column: 2; }
+.pp-step__a .micro { margin: 0; color: var(--fg-muted); }
+.pp-step__n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--fs-body)/1.3 var(--font-head); }
+@media (hover: hover) {
+  .pp-step__a:hover { border-color: var(--accent); }
+  .pp-step__a:hover .pp-step__n { color: var(--accent); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .pp-step__a--prev:hover { transform: translateX(-3px); }
+  .pp-step__a--next:hover { transform: translateX(3px); }
+}
+@media print { .pp-step { display: none; } }

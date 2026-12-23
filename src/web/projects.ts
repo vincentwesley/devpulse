@@ -8,7 +8,7 @@ import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
-import { board, LAYOUTS, timeline, type Layout } from "./views";
+import { board, groupByStage, LAYOUTS, timeline, type Layout } from "./views";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
 const { p: _p, ...seed } = parseUrl(location.search, "");
@@ -99,6 +99,7 @@ function row(p: Project, st: Status | null, bad: Set<string>, fresh = false) {
 let cur: { ps: Project[]; status: Status | null } = { ps: [], status: null };
 let onlyNew = false; // "Show only these" under the last-visit line; this page only, never in the URL
 let selected: string | null = null;
+let order: string[] | null = null; // names in the order the list shows them (board: column by column), for Previous / Next
 let draw: (() => void) | null = null; // redraw the ledger shell, once built
 
 const links = () => [...document.querySelectorAll<HTMLAnchorElement>("#ledger a.lg-name")];
@@ -115,6 +116,8 @@ export function markSelected(name: string | null, scroll = false) {
   }
 }
 export const topicNow = () => view.topic;
+/** Names in the order the list shows them now, or null before it is drawn. */
+export const listOrder = () => order;
 /** Header verdict pill: show only the failing projects and jump to the ledger. */
 export function showFailing() {
   view.status = "failing";
@@ -267,6 +270,7 @@ function build(ps: Project[]) {
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("lg-name") ? document.activeElement.dataset.vp : null;
     tbody.replaceChildren();
     const isList = view.layout === "list";
+    order = (view.layout === "board" ? groupByStage(list).flatMap((c) => c.items) : list).map((p) => p.name);
     table.hidden = !isList;
     alt.hidden = isList;
     wrap.classList.toggle("lg--alt", !isList);

@@ -84,6 +84,14 @@ export function sortFilter(ps: Project[], sort: Sort, lang: string, status: Stat
     .sort((a, b) => cmp[sort](a, b, bad) || a.name.localeCompare(b.name));
 }
 
+/** The projects before and after `name`: in the order the list shows them (its filters, sort and view), or the
+ *  showcase order of all projects when the list is filtered past it or not drawn yet. No wrap-around. */
+export function neighbours(name: string, shown: string[] | null, all: Project[]): { prev: string | null; next: string | null } {
+  const names = shown?.includes(name) ? shown : sortFilter(all, "showcase", "", "all").map((p) => p.name);
+  const i = names.indexOf(name);
+  return i < 0 ? { prev: null, next: null } : { prev: names[i - 1] ?? null, next: names[i + 1] ?? null };
+}
+
 /** The live-site status entry for a project (null without a site or without data). */
 export const siteFor = (p: Project, st: Status | null | undefined) => (p.url ? (st?.sites.find((s) => s.repo === p.repo || s.name === p.name) ?? null) : null);
 

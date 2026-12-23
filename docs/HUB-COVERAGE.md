@@ -2,6 +2,15 @@
 
 Which public repos the hub lists can show a stage, read from the `## Status` block in each repo's progress notes on its default branch.
 
+## Recheck on 23 Dec 2026 (live hub, round 6)
+
+Method: the live `/api/health`, `/api/projects` and the Cloudflare Pages project list (read only), plus each repo's README links opened in a browser.
+
+- Health: ok, 21 listed, the same 6 without a stage (table below). Two of its numbers were wrong and are fixed on this branch: the hub's own uptime (shown down since 14 Dec) and the `psi` job (ok, though no Lighthouse score was ever stored).
+- Line counts: glass-compiler, little-sql, safe-regex and sdf-forge showed 1 line and raftkeep 15, because GitHub answered 202 on the day of a push and only never-counted repos were retried. Fixed on this branch; the counts correct themselves within a day of the deploy.
+- Live link: editelier.pages.dev is live with no link on the hub: editelier #16 adds `showcase.site`. circuit-and-cpu-sim #13 and raftkeep #7 do the same for theirs. lenia-atlas stays as it is (Vin: leave it). little-sql and squeeze link a GitHub Pages site from their README, but GitHub Pages is off in both (404), so the hub is right to show none (Vin Steps 42 and 44 turn them on).
+- Cover: editelier stays without one on purpose: every Editelier picture shows Netflix's Chimera footage (CC BY 4.0), and a hub card has no place for its credit line. (The 22 Dec note below named editelier #15 for a cover; #15 is the site deploy workflow.)
+
 ## Recheck on 22 Dec 2026 (live hub, after the 22 Dec deploy)
 
 Method: the live `/api/health` at 10:55 PM SGT, plus a fresh read of every listed repo's default branch and open PR heads (`.devpulse.json`, `docs/next-session.md` or `docs/prompts/next-session.md`, `README.md`) through this repo's own `parseStage`, `parseShowcase` and `readmeExcerpt`. Live sites from the Cloudflare Pages project list (read only). Nothing private was read.

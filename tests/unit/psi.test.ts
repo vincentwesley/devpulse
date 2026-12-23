@@ -38,7 +38,7 @@ describe("runPsi", () => {
     });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { db, log } = fakeDb({ "FROM projects": [{ repo: "o/a", url: "https://a.test" }, { repo: "o/b", url: "https://bad.test" }] });
-    await runPsi({ DB: db, PSI_KEY: "k3y" } as unknown as Env, new Date("2026-10-05T01:00:00Z"));
+    await expect(runPsi({ DB: db, PSI_KEY: "k3y" } as unknown as Env, new Date("2026-10-05T01:00:00Z"))).rejects.toMatchObject({ code: "rate", message: "psi 1/2 failed" });
     expect(urls.length).toBe(2);
     const u = new URL(urls.find((x) => x.includes("a.test"))!);
     expect(u.origin + u.pathname).toBe("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
@@ -54,5 +54,17 @@ describe("runPsi", () => {
     vi.stubGlobal("fetch", async (u: string) => (urls.push(u), new Response(JSON.stringify(psi([1, 1, 1, 1])))));
     await runPsi({ DB: fakeDb({ "FROM projects": [{ repo: "o/a", url: "https://a.test" }] }).db } as unknown as Env);
     expect(urls[0]).not.toContain("key=");
+  });
+  it("says so on /api/health when no site could be scored (before: ok with no score ever stored)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const sites = [{ repo: "o/a", url: "https://a.test" }, { repo: "o/b", url: "https://b.test" }, { repo: "o/c", url: "https://c.test" }];
+    let n = 0;
+    vi.stubGlobal("fetch", async () => (++n === 1 ? Promise.reject(new DOMException("t", "TimeoutError")) : n === 2 ? new Response("not json") : new Response("", { status: 429 })));
+    const { db, log } = fakeDb({ "FROM projects": sites });
+    await expect(runPsi({ DB: db } as unknown as Env)).rejects.toMatchObject({ code: "rate", message: "psi 3/3 failed" });
+    expect(log.some((q) => q.sql.startsWith("INSERT INTO lighthouse"))).toBe(false);
+    n = 1; // only the unreadable answer and the timeout are left: no quota answer to blame
+    vi.stubGlobal("fetch", async () => (++n === 2 ? new Response("{}") : Promise.reject(new TypeError("net"))));
+    await expect(runPsi({ DB: fakeDb({ "FROM projects": sites.slice(0, 2) }).db } as unknown as Env)).rejects.toMatchObject({ code: "http", message: "psi 2/2 failed" });
   });
 });

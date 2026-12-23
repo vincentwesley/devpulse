@@ -126,7 +126,7 @@ const run = async (slow: boolean) => {
     done("tile-contrib", Promise.all([heat, stats]), ([h, s]) => renderContrib(h, s)),
     done("tile-langs", langs, renderLangs),
     done("status", status, (s) => { renderUptime(s); setStatus(s); }),
-    done("activity", commits, renderActivity),
+    done("activity", Promise.all([commits, projects]), ([c, p]) => renderActivity(c, p)),
     done("posts", posts, renderPosts),
     stats.then((s) => { syncedAt = s.state === "ok" ? s.data.syncedAt : null; tickUpdated(); }).catch(() => {}),
   ];

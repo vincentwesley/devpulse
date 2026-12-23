@@ -2,6 +2,7 @@
 import { add, el, type Project } from "./api";
 import { rankBy } from "./hubutil";
 import { focusPaneTitle, navigate } from "./nav";
+import { setLayout } from "./projects";
 import { statusSummary } from "./shell";
 import { toProjectPath } from "./urlstate";
 
@@ -42,6 +43,7 @@ function items(): Item[] {
     { label: "Copy feed URL", group: "Action", run: () => copy(`${location.origin}/feed.xml`, "Feed URL copied") },
     { label: "Copy status summary", group: "Action", run: () => { const s = statusSummary(); if (s) copy(s, "Status summary copied"); else say("No status yet"); } },
     { label: "Show keyboard shortcuts", group: "Action", run: () => open(true) },
+    ...(["list", "board", "timeline"] as const).map((l): Item => ({ label: `Show projects as a ${l === "board" ? "board by stage" : l}`, group: "Action", run: () => { if (document.body.dataset.view) navigate("/"); setLayout(l); } })),
   );
   return out;
 }

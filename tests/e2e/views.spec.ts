@@ -204,3 +204,37 @@ test("v shows the list as a board, a timeline, then a list again; not while typi
   await page.getByRole("searchbox", { name: "Search projects" }).fill("v");
   await expect(viewBtn(page, "List")).toHaveAttribute("aria-pressed", "true");
 });
+
+for (const width of [320, 390]) {
+  test(`timeline at ${width}: each name and its dates show in full`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, "/?view=timeline");
+    await page.locator("#projects").scrollIntoViewIfNeeded();
+    await settled(page);
+    for (const row of await page.locator(".vw-row").all()) {
+      for (const sel of [".lg-name", ".vw-when"]) {
+        const cut = await row.locator(sel).evaluate((e) => e.scrollWidth > e.clientWidth + 1);
+        expect(cut, `${sel} cut short in ${await row.getAttribute("data-name")}`).toBe(false);
+      }
+      const r = (await row.boundingBox())!, w = (await row.locator(".vw-when").boundingBox())!;
+      expect(w.x + w.width).toBeLessThanOrEqual(r.x + r.width + 1);
+    }
+  });
+}
+
+for (const width of [640, 768, 1024, 1280]) {
+  test(`timeline axis at ${width}: the labels shown never overlap`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "/?view=timeline");
+    await page.locator("#projects").scrollIntoViewIfNeeded();
+    await settled(page);
+    const boxes = await page.locator(".vw-tick").evaluateAll((ticks) => ticks.flatMap((t) => {
+      const r = document.createRange();
+      r.selectNodeContents(t);
+      const b = r.getBoundingClientRect();
+      return b.width > 1 ? [{ l: b.left, r: b.right, text: (t as HTMLElement).innerText }] : [];
+    }));
+    expect(boxes.length).toBeGreaterThan(1);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i].l, `${boxes[i - 1].text} / ${boxes[i].text}`).toBeGreaterThanOrEqual(boxes[i - 1].r + 4);
+  });
+}

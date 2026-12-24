@@ -15,6 +15,12 @@
 .pal__keys div { display: flex; justify-content: space-between; gap: 1rem; }
 .pal__keys dt { font: 0.9rem var(--font-mono); }
 .pal__keys dd { margin: 0; color: var(--fg-muted); text-align: right; }
+/* narrow (a phone, or 400% zoom): each key on its own line above what it does, so "j / k" never breaks */
+@media (max-width: 30rem) {
+  .pal__keys div { display: grid; gap: 0.1rem; }
+  .pal__keys dt { white-space: nowrap; }
+  .pal__keys dd { text-align: left; }
+}
 @media (hover: hover) { .pal__opt:hover:not([aria-selected="true"]) { background: color-mix(in srgb, var(--accent) 18%, transparent); } }
 @media (prefers-reduced-motion: no-preference) {
   .pal { transition: opacity 0.18s, translate 0.18s var(--fx-ease); }

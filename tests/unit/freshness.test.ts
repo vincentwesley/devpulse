@@ -92,6 +92,38 @@ describe("wipe guard", () => {
   });
 });
 
+describe("rewritten history", () => {
+  const commit = (oid: string, day: number) => ({ oid, messageHeadline: oid, committedDate: `2026-10-0${day}T00:00:00Z`, url: "u", author: { name: "a" } });
+  const withHistory = (id: string, name: string, totalCount: number, nodes: object[]) =>
+    node(id, name, { pushedAt: "2026-10-05T00:00:00Z", defaultBranchRef: { target: { statusCheckRollup: null, history: { totalCount, nodes } } } });
+  const shas = (raw: any, repo: string) => rows(raw, `SELECT sha FROM commits_recent WHERE repo='${repo}' ORDER BY ts DESC`).map((r: any) => r.sha);
+
+  it("a commit taken off its branch leaves the feed; older ones past the list and other repos' commits stay", async () => {
+    world.status = 200;
+    const { env, raw } = mk();
+    stub();
+    world.nodes = [withHistory("A", "a", 9, [commit("bad", 5), commit("keep", 3), commit("older", 1)]), withHistory("B", "b", 9, [commit("theirs", 5)])];
+    await syncGithub(env, at());
+    world.nodes = [withHistory("A", "a", 9, [commit("fixed", 6), commit("keep", 3)]), withHistory("B", "b", 9, [commit("theirs", 5)])]; // "bad" was rewritten
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["fixed", "keep", "older"]);
+    expect(shas(raw, "o/b")).toEqual(["theirs"]);
+  });
+
+  it("when GitHub lists the whole history, only that history is kept; an answer with no commits removes nothing", async () => {
+    const { env, raw } = mk();
+    stub();
+    world.nodes = [withHistory("A", "a", 3, [commit("c3", 3), commit("c2", 2), commit("c1", 1)])];
+    await syncGithub(env, at());
+    world.nodes = [withHistory("A", "a", 0, [])];
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["c3", "c2", "c1"]);
+    world.nodes = [withHistory("A", "a", 1, [commit("squashed", 4)])];
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["squashed"]);
+  });
+});
+
 describe("rename", () => {
   const seedAll = (raw: any) => {
     raw.exec(`INSERT INTO projects (repo,name,repo_id,updated_at) VALUES ('o/old','old','X','t');

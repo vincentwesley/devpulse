@@ -168,6 +168,10 @@ export async function githubTick(env: Env, now: Date, hourly: boolean): Promise<
   await syncGithub(env, now);
 }
 
+/** The oldest date a repo's listed commits cover ("" when they are its whole history). */
+const listedSince = (r: { commits: { ts: string }[]; commit_count: number }): string =>
+  r.commit_count <= r.commits.length ? "" : r.commits.map((c) => c.ts).reduce((a, b) => (b < a ? b : a));
+
 const RENAMED: (readonly [string, string])[] = [...["projects", "languages", "code_freq", "commits_recent"].map((t) => [t, "repo"] as const),
   ...["uptime_summary", "daily_uptime", "incidents", "checks", "lighthouse"].map((t) => [t, "project"] as const)];
 
@@ -280,6 +284,10 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
       ...(r.langs.length ? [db.prepare(`INSERT INTO languages (repo,lang,bytes,color) VALUES ${rows(r.langs.length, 4)}`).bind(...r.langs.flatMap((l) => [r.full_name, l.lang, l.bytes, l.color]))] : []),
       ...(r.commits.length ? [db.prepare(`INSERT INTO commits_recent (repo,sha,message,author,ts,url) VALUES ${rows(r.commits.length, 6)} ON CONFLICT(sha) DO UPDATE SET repo=excluded.repo WHERE repo NOT IN (SELECT repo FROM projects)`).bind(...r.commits.flatMap((c) => [c.repo, c.sha, c.message, c.author, c.ts, c.url]))] : []),
     ]),
+    // A commit taken off its branch (history rewritten, a force push) goes from the feed too: anything as new as the commits
+    // GitHub just listed for that repo, but not among them, is no longer there. Older ones are past the list, so they stay.
+    db.prepare("DELETE FROM commits_recent WHERE EXISTS (SELECT 1 FROM json_each(?1) j WHERE json_extract(j.value,'$.r') = commits_recent.repo AND commits_recent.ts >= json_extract(j.value,'$.t')) AND sha NOT IN (SELECT value FROM json_each(?2))")
+      .bind(JSON.stringify(repos.flatMap((r) => (r.commits.length ? [{ r: r.full_name, t: listedSince(r) }] : []))), JSON.stringify(repos.flatMap((r) => r.commits.map((c) => c.sha)))),
     db.prepare("DELETE FROM projects WHERE updated_at <> ?").bind(ts),
     ...["commits_recent", "languages", "code_freq"].map((t) => db.prepare(`DELETE FROM ${t} WHERE repo NOT IN (SELECT repo FROM projects)`)),
     db.prepare("DELETE FROM commits_recent WHERE sha NOT IN (SELECT sha FROM commits_recent ORDER BY ts DESC LIMIT ?) AND sha NOT IN (SELECT sha FROM (SELECT sha, ROW_NUMBER() OVER (PARTITION BY repo ORDER BY ts DESC) AS rn FROM commits_recent) WHERE rn <= ?)").bind(COMMITS_KEPT, COMMITS_PER_REPO),

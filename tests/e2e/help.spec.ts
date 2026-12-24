@@ -81,3 +81,20 @@ test("chart keys: arrows and Home / End in the contributions and uptime charts",
   await page.keyboard.press("End");
   await expect(bars.last()).toBeFocused();
 });
+
+for (const width of [320, 390]) {
+  test(`help at ${width}: opens at its title, each key on one line above what it does`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await open(page);
+    await page.keyboard.press("?");
+    await expect(pal(page).getByRole("button", { name: "Close" })).toBeFocused();
+    await expect(pal(page).getByRole("heading", { name: "Keyboard shortcuts" })).toBeInViewport();
+    for (const row of await pal(page).locator(".pal__keys > div").all()) {
+      const [dt, dd] = [(await row.locator("dt").boundingBox())!, (await row.locator("dd").boundingBox())!];
+      const line = await row.locator("dt").evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3);
+      expect(dt.height, await row.locator("dt").innerText()).toBeLessThan(line * 1.5); // the key never breaks
+      expect(dd.y).toBeGreaterThanOrEqual(dt.y + dt.height - 1); // what it does sits under it
+      expect(Math.abs(dd.x - dt.x)).toBeLessThan(2); // both start at the left
+    }
+  });
+}

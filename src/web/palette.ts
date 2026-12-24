@@ -106,7 +106,8 @@ function open(showHelp = false) {
   input.value = "";
   if (!showHelp) filter();
   dlg!.showModal();
-  (showHelp ? help.querySelector("button")! : input).focus();
+  (showHelp ? help.querySelector("button")! : input).focus({ preventScroll: true }); // a long help opens at its title, not scrolled to Close
+  dlg!.scrollTop = 0;
 }
 
 /** Open the palette (header hint button). */

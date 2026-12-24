@@ -9,4 +9,5 @@ export interface Env {
   ALERT?: SendEmail; // send_email binding (no destination in wrangler.jsonc); absent => alerts are a no-op
   ALERT_FROM?: string; // var, an address on the Email Routing domain
   ALERT_TO?: string; // secret, a verified Email Routing destination
+  SELF_URL?: string; // var, the hub's own address: its uptime is checked through the ASSETS binding (a Worker can't fetch its own workers.dev URL)
 }

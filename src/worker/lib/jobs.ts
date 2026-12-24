@@ -44,6 +44,12 @@ export async function persistExpiry(db: D1Database): Promise<void> {
   } catch {}
 }
 
+/** Every job the cron runs (cron.ts `run` names). /api/health shows only these; the daily prune deletes any other `jobs` row,
+ *  e.g. ones an older deploy wrote, which would otherwise sit in /api/health forever with a growing age. */
+export const JOBS = ["github", "uptime", "posts", "prune", "loc", "psi"] as const;
+export type JobName = (typeof JOBS)[number];
+const isJob = (j: string): j is JobName => (JOBS as readonly string[]).includes(j);
+
 export interface JobRow { job: string; last_ok: number | null; last_err_code: string | null; last_err_at: number | null; alerted_at: number | null }
 export const GITHUB_STALE_S = 3 * 3600, UPTIME_STALE_S = 45 * 60, TOKEN_WARN_DAYS = 14;
 
@@ -64,7 +70,7 @@ export function computeHealth(rows: JobRow[], exp: string | null | undefined, t 
     stale: since.length > 0,
     since: since.length ? new Date(Math.min(...since) * 1000).toISOString() : null,
     tokenDaysLeft: daysLeft(exp, t),
-    jobs: Object.fromEntries(rows.map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
+    jobs: Object.fromEntries(rows.filter((r) => isJob(r.job)).map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
   };
 }
 
@@ -80,12 +86,12 @@ export function repoCap(raw: string | null | undefined): { shown: number; eligib
 }
 
 /** meta 'gaps' JSON -> { noBlurb, noStage, staleStage } public repo names, or null before the first sync. staleStage is [] in rows written before it existed. */
-export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[]; staleStage: string[] } | null {
+export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[] } | null {
   try {
-    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown; staleStage?: unknown } | null;
+    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown; staleStage?: unknown; noCover?: unknown } | null;
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
     const [a, b] = [list(j?.noBlurb), list(j?.noStage)];
-    return a && b ? { noBlurb: a, noStage: b, staleStage: list(j?.staleStage) ?? [] } : null;
+    return a && b ? { noBlurb: a, noStage: b, staleStage: list(j?.staleStage) ?? [], noCover: list(j?.noCover) ?? [] } : null;
   } catch {
     return null;
   }

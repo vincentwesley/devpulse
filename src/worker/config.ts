@@ -35,6 +35,9 @@ export const HEATMAP_DAYS = 365;
 // The `devpulse-ignore` topic does the same per repo; this list is for repos we'd rather not touch.
 // sg-rail, access-ease and gfx-kit: scrapped by Vin on 2026-12-12 (tracker rows OSS-10, EXT-11, FND-08 are in the Recycle Bin).
 export const HIDDEN_REPOS: readonly string[] = ["duereminder", "paddyfield", "synthwave-drive", "sg-rail", "access-ease", "gfx-kit"];
+// Projects that must never show but are private today: listed by tag, so this public file doesn't name them. The tag is
+// `nameTag` (lib/github-parse.ts) of the lower-case repo name; the owner's tracker says which project it is (showcase tier "Hidden").
+export const HIDDEN_TAGS: readonly string[] = ["e2aa2eee"];
 // A project whose `## Status` "Updated" date is this many days older than its newest default-branch commit is listed in
 // /api/health `gaps.staleStage`: code moved on but the progress notes (and so the hub's stage) didn't.
 export const STALE_STAGE_DAYS = 14;

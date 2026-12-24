@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../../src/worker/api";
 import { blobsQuery, syncGithub, wantedFiles } from "../../src/worker/github";
-import { extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseStage, type GqlRepo } from "../../src/worker/lib/github-parse";
+import { extraFromRow, extraFromText, hubGaps, isEligible, mapRepos, noteCandidates, parseShowcase, parseStage, readmeImage, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
 import { blobsData, listNode } from "./_gql";
 import { hubGapsOf } from "../../src/worker/lib/jobs";
 import type { Env } from "../../src/worker/env";
@@ -114,11 +114,11 @@ describe("mapRepos with stages", () => {
     expect(isEligible({ name: "x", archived: false, stage: "Paused" })).toBe(true); // paused projects stay on the hub
   });
   it("never gives a private repo a stage, even if one is passed in", () => {
-    const ns = [node("lichenvpn", { isPrivate: true }), node("hub", { notesText: notes("Shipped") })];
-    const { pub, priv } = mapRepos(ns, Infinity, new Map([["o/lichenvpn", { ...extraFromText(null, null, null), stage: "Scrapped" }], ["o/hub", extraFromText(null, null, notes("Shipped"))]]));
+    const ns = [node("quiet-repo", { isPrivate: true }), node("hub", { notesText: notes("Shipped") })];
+    const { pub, priv } = mapRepos(ns, Infinity, new Map([["o/quiet-repo", { ...extraFromText(null, null, null), stage: "Scrapped" }], ["o/hub", extraFromText(null, null, notes("Shipped"))]]));
     expect(pub.map((p) => p.name)).toEqual(["hub"]);
     expect(priv.repos).toBe(1); // private repos are counted whatever their notes say: their notes are never read
-    expect(JSON.stringify({ pub, priv })).not.toMatch(/lichenvpn|SECRET/);
+    expect(JSON.stringify({ pub, priv })).not.toMatch(/quiet-repo|SECRET/);
   });
   it("lists projects whose notes are older than their newest default-branch commit", () => {
     const at = (ts: string) => ({ repo: "o/x", sha: ts, message: "m", author: "a", ts, url: "" });
@@ -133,15 +133,15 @@ describe("mapRepos with stages", () => {
     expect(hubGaps(pub).staleStage).toEqual(["stale"]);
     expect(hubGaps(pub, 60).staleStage).toEqual([]);
   });
-  it("lists public projects with no blurb or no stage", () => {
+  it("lists public projects with no blurb, no stage or no cover", () => {
     const { pub } = map([
       node("a", { description: null, notesText: notes("Next") }),
       node("b", { description: null, object: { text: JSON.stringify({ showcase: { tagline: "B tagline" } }) } }),
-      node("c", { notesText: notes("Shipped") }),
+      node("c", { notesText: notes("Shipped"), object: { text: JSON.stringify({ showcase: { image: "docs/c.png" } }) } }),
     ]);
-    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
-    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [] });
-    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [] }); // row written before staleStage existed
+    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
+    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
+    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [], noCover: [] }); // row written before staleStage and noCover existed
     expect(hubGapsOf("not json")).toBeNull();
     expect(hubGapsOf(null)).toBeNull();
   });
@@ -201,7 +201,7 @@ describe("sync -> D1 -> API", () => {
     stub(); world.notesStatus = 200; queries.length = 0;
     const { db, raw } = sqliteDb();
     const env = { DB: db, GITHUB_TOKEN: "t", GITHUB_OWNER: "o" } as unknown as Env;
-    world.nodes = [node("hub", { notesText: notes("Building") }), node("site", { description: null }), node("lichenvpn", { isPrivate: true, notesText: notes("Building") })];
+    world.nodes = [node("hub", { notesText: notes("Building") }), node("site", { description: null }), node("quiet-repo", { isPrivate: true, notesText: notes("Building") })];
     await syncGithub(env, new Date("2026-12-16T00:00:01Z"));
     const list = queries.find((q) => q.includes("viewer"))!;
     expect(list).not.toMatch(/\btext\b/); // the repo list only asks for file sizes, never file text
@@ -212,12 +212,12 @@ describe("sync -> D1 -> API", () => {
     const ps = await get(env, "/api/projects");
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["hub", "Building", "2026-12-13"], ["site", null, null]]);
     const health = await get(env, "/api/health");
-    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [] });
+    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [], noCover: ["hub", "site"] });
 
     // Every table, every column: no private name and no line other than the stage word / date.
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);
     const dump = JSON.stringify(tables.map((t) => raw.prepare(`SELECT * FROM "${t}"`).all()));
-    expect(dump).not.toMatch(/lichenvpn|SECRET/);
+    expect(dump).not.toMatch(/quiet-repo|SECRET/);
 
     // A session writes "Shipped" and pushes: the next sync shows it. Then "Scrapped": the project leaves the hub.
     world.nodes = [node("hub", { notesText: notes("Shipped", "2026-12-17") }), node("site", { description: null }), node("other")];
@@ -272,5 +272,95 @@ describe("sync -> D1 -> API", () => {
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["both", "Building", "2026-12-13"], ["huge", null, null], ["metalens", "Shipped", "2026-12-19"]]);
     const filesCall = queries.find((q) => q.includes("repository(owner:"))!;
     expect(filesCall.match(/docs\/prompts\/next-session\.md/g)).toHaveLength(3); // metalens, huge, gone; not both
+  });
+  it("a live site named in .devpulse.json gets the link (and uptime) when the repo has no GitHub Website, and keeps it on a failed files call", async () => {
+    stub(); world.notesStatus = 200;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { db, raw } = sqliteDb();
+    const env = { DB: db, GITHUB_TOKEN: "t", GITHUB_OWNER: "o" } as unknown as Env;
+    const dp = (site: string) => ({ object: { text: JSON.stringify({ showcase: { site } }) } }) as Partial<Node>;
+    world.nodes = [
+      node("pages", dp("https://pages.example.dev")), // no Website field: the file's site is used
+      node("both", { homepageUrl: "https://www.example.com", ...dp("https://other.example.dev") }), // the Website field wins
+      node("plain"), // neither: no site, as before
+    ];
+    await syncGithub(env, new Date("2026-12-23T00:00:01Z"));
+    const url = () => Object.fromEntries((raw.prepare("SELECT name, url FROM projects ORDER BY name").all() as { name: string; url: string | null }[]).map((r) => [r.name, r.url]));
+    expect(url()).toEqual({ both: "https://www.example.com", pages: "https://pages.example.dev", plain: null });
+    expect((await get(env, "/api/projects")).find((p: any) => p.name === "pages").url).toBe("https://pages.example.dev");
+
+    // GitHub fails the files call: the site read from the file last time stays (no blank link, uptime keeps checking it).
+    world.notesStatus = 502;
+    await syncGithub(env, new Date("2026-12-23T01:00:01Z"));
+    expect(url()).toEqual({ both: "https://www.example.com", pages: "https://pages.example.dev", plain: null });
+
+    // Files back: removing the site from the file removes the link.
+    world.notesStatus = 200;
+    world.nodes = world.nodes.map((n) => (n.name === "pages" ? node("pages") : n));
+    await syncGithub(env, new Date("2026-12-23T02:00:01Z"));
+    expect(url().pages).toBeNull();
+  });
+});
+
+describe("showcase.site (live site from .devpulse.json)", () => {
+  const site = (v: unknown) => parseShowcase(JSON.stringify({ showcase: { site: v } })).site;
+  it("keeps only a plain https URL", () => {
+    expect(site("https://raftkeep.pages.dev")).toBe("https://raftkeep.pages.dev");
+    expect(site("  https://x.pages.dev/app/  ")).toBe("https://x.pages.dev/app/");
+    for (const bad of ["http://x.dev", "javascript:alert(1)", "https://user:pw@x.dev", "https://x.dev/\u0000", `https://x.dev/${"a".repeat(300)}`, "x.dev", 42, null, ["https://x.dev"]])
+      expect(site(bad)).toBeNull();
+    expect(parseShowcase("{}").site).toBeNull();
+  });
+  it("is used only when the GitHub Website field is missing or not https, and never for a private repo", () => {
+    const ex = (s: string) => extraFromText(JSON.stringify({ showcase: { site: s } }), null, null);
+    const ns = [
+      node("a"), node("b", { homepageUrl: "https://gh.example.com" }), node("c", { homepageUrl: "http://insecure.example.com" }),
+      node("d", { homepageUrl: "   " }), node("secret", { isPrivate: true }),
+    ];
+    const { pub } = mapRepos(ns, Infinity, new Map(["a", "b", "c", "d", "secret"].map((n) => [`o/${n}`, ex(`https://${n}.pages.dev`)])));
+    expect(Object.fromEntries(pub.map((p) => [p.name, siteUrl(p)]))).toEqual({ a: "https://a.pages.dev", b: "https://gh.example.com", c: "https://c.pages.dev", d: "https://d.pages.dev" });
+    expect(JSON.stringify(pub)).not.toMatch(/secret/);
+  });
+  it("a stored project row gives its stored site back as the fallback", () => {
+    const row = { deps: null, tagline: null, featured: 0, cover_path: null, links_json: null, readme_excerpt: null, stage: null, stage_updated: null };
+    expect(extraFromRow({ ...row, url: "https://kept.pages.dev" }).showcase.site).toBe("https://kept.pages.dev");
+    expect(extraFromRow({ ...row, url: null }).showcase.site).toBeNull();
+    expect(extraFromRow({ ...row, url: "ftp://nope" }).showcase.site).toBeNull();
+  });
+});
+
+describe("cover from the README (when .devpulse.json names none)", () => {
+  it("takes the first picture the README shows from its own repo, a still one before a GIF", () => {
+    expect(readmeImage("# X\n\n![Demo](docs/demo.gif)\n\n![Shot](./docs/shot.png)\n")).toBe("docs/shot.png");
+    expect(readmeImage("![Demo](docs/demo.gif)")).toBe("docs/demo.gif"); // only a GIF: use it
+    expect(readmeImage('<p align="center"><img width="600" src="docs/img/hero.jpg" alt="x"></p>')).toBe("docs/img/hero.jpg");
+    expect(readmeImage('![a](<docs/a b.png>) ![t](docs/t.webp "title") ![q](docs/q.png?raw=true#x)')).toBe("docs/t.webp");
+    expect(readmeImage("![q](docs/q.png?raw=true)")).toBe("docs/q.png");
+  });
+  it("skips other sites, SVG, paths that leave the repo, code blocks and comments", () => {
+    const md = [
+      "[![CI](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)](https://github.com/o/r/actions)",
+      "![bench](bench/results.svg)", "![up](../other/x.png)", "![abs](/docs/x.png)", "![data](data:image/png;base64,AAAA)",
+      "![remote](https://user-images.githubusercontent.com/1/x.png)", "![proto](//cdn.example/x.png)",
+      "```md", "![in code](docs/code.png)", "```", "<!-- ![hidden](docs/hidden.png)", "still hidden ![h2](docs/h2.png) -->",
+      "![real](docs/real.png)",
+    ].join("\n");
+    expect(readmeImage(md)).toBe("docs/real.png");
+    expect(readmeImage("no pictures here")).toBeNull();
+    expect(readmeImage(null)).toBeNull();
+  });
+  it("feeds the cover, and .devpulse.json still wins", () => {
+    expect(extraFromText(null, "![s](docs/s.png)", null).showcase.image).toBe("docs/s.png");
+    expect(extraFromText(JSON.stringify({ showcase: { image: "docs/own.jpg" } }), "![s](docs/s.png)", null).showcase.image).toBe("docs/own.jpg");
+    const { pub } = map([node("pic", { readme: { text: "# Pic\n\n![s](docs/s.png)\n" } }), node("none")]);
+    expect(pub.map((p) => [p.name, p.showcase.image])).toEqual([["pic", "docs/s.png"], ["none", null]]);
+    expect(hubGaps(pub).noCover).toEqual(["none"]);
+  });
+  it("stays fast on a hostile README (the cron has 10 ms of CPU)", () => {
+    for (const md of ["![".repeat(16_000), "<img ".repeat(6_000), "<!--".repeat(8_000), "```\n".repeat(8_000), `![a](${"x".repeat(32_000)}`, `${"![".repeat(500)}](docs/x.png)\n`.repeat(30)]) {
+      const t = performance.now();
+      readmeImage(md);
+      expect(performance.now() - t).toBeLessThan(50); // generous for slow CI machines; about 1 ms here
+    }
   });
 });

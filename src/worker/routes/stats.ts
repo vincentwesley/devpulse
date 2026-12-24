@@ -4,6 +4,7 @@ import { json } from "../lib/http";
 import { computeHealth, type JobRow } from "../lib/jobs";
 import { computeStats } from "../lib/stats";
 
+const LANG_ROUND = 10_000; // bytes, when private repos are in the totals
 interface Lang { lang: string; bytes: number; color: string | null }
 /** Bytes -> sorted list with one-decimal percentages. */
 export const withPct = (ls: Lang[]) => {
@@ -46,7 +47,9 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     ])) as { results: Lang[] }[];
     const all = new Map<string, Lang>();
     for (const l of [...pub.results, ...priv.results]) all.set(l.lang, { lang: l.lang, bytes: (all.get(l.lang)?.bytes ?? 0) + l.bytes, color: all.get(l.lang)?.color ?? l.color });
-    return json({ all: withPct([...all.values()]) }, 200, 300);
+    // /api/projects gives each public repo's exact bytes, so exact totals here would give the private ones away by subtraction.
+    const step = priv.results.length ? LANG_ROUND : 1;
+    return json({ all: withPct([...all.values()]).map((l) => ({ ...l, bytes: Math.round(l.bytes / step) * step })) }, 200, 300);
   }
   return null;
 }

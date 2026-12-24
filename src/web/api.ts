@@ -1,4 +1,5 @@
 import { isHttps } from "../worker/lib/github-parse";
+import { matchParts } from "./hubutil";
 
 export type Res<T> = { state: "ok"; data: T } | { state: "empty" } | { state: "error"; busy?: boolean }; // busy: the API answered 429
 
@@ -78,6 +79,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls
 export const add = (p: Node, ...kids: (Node | string)[]) => {
   for (const k of kids) p.appendChild(typeof k === "string" ? document.createTextNode(k) : k);
 };
+/** Text with each search match wrapped in <mark> (text nodes only, never HTML). */
+export function marked(text: string, q: string): DocumentFragment {
+  const f = document.createDocumentFragment();
+  for (const [t, hit] of matchParts(text, q)) if (t) f.appendChild(hit ? el("mark", t, "hl") : document.createTextNode(t));
+  return f;
+}
 export const link = (text: string, href: string, cls = "") =>
   isHttps(href) ? el("a", text, cls, { href, target: "_blank", rel: "noopener noreferrer" }) : el("span", text, cls);
 

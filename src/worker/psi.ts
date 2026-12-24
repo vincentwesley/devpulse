@@ -1,9 +1,14 @@
 import type { Env } from "./env";
 import { MAX_SITES, PSI_TIMEOUT_MS } from "./config";
-import { pool } from "./lib/http";
+import { discard, pool } from "./lib/http";
+import { JobError, type ErrCode } from "./lib/jobs";
 
 const PSI = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed";
 const CATS = ["performance", "accessibility", "best-practices", "seo"] as const;
+// Google's partial-response selector (a standard parameter of every Google API, listed in PSI's discovery document): only the four
+// scores come back. A full Lighthouse report is around a megabyte of JSON per site, and parsing nine of them would take far more
+// than the cron's 10 ms of CPU on the free plan.
+export const PSI_FIELDS = "lighthouseResult/categories/*/score";
 
 export interface Scores { performance: number; accessibility: number; best_practices: number; seo: number }
 
@@ -23,22 +28,33 @@ export function isoWeek(d: Date): string {
   return `${thu.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
-/** Weekly (Mon 01:00 UTC): one PageSpeed Insights call per monitored site, upserted into `lighthouse`. */
+/**
+ * Weekly (Mon 01:00 UTC): one PageSpeed Insights call per monitored site, upserted into `lighthouse`.
+ * Sites that fail are skipped, but the job then ends with a JobError ("psi 9/9 failed", code rate/http/parse), so
+ * `/api/health` shows it: before, every call could fail (no score ever stored) while the job still reported ok.
+ */
 export async function runPsi(env: Env, now = new Date()): Promise<void> {
   const { results } = await env.DB.prepare("SELECT repo, url FROM projects WHERE url IS NOT NULL ORDER BY pushed_at DESC").all<{ repo: string; url: string }>();
   const week = isoWeek(now);
-  const stmts = await pool(results.slice(0, MAX_SITES), 5, async (p) => {
+  const sites = results.slice(0, MAX_SITES);
+  const failed: ErrCode[] = [];
+  const fail = (code: ErrCode, m: string): never => { failed.push(code); throw new Error(m); };
+  const stmts = await pool(sites, 5, async (p) => {
     const qs = new URLSearchParams({ url: p.url, strategy: "mobile" });
     for (const c of CATS) qs.append("category", c);
+    qs.set("fields", PSI_FIELDS);
     if (env.PSI_KEY) qs.set("key", env.PSI_KEY);
-    const r = await fetch(`${PSI}?${qs}`, { signal: AbortSignal.timeout(PSI_TIMEOUT_MS) });
-    if (!r.ok) throw new Error(`psi ${p.repo} ${r.status}`); // status only; the URL may hold the key
-    const s = parsePsi(await r.json());
-    if (!s) throw new Error(`psi ${p.repo} unparseable`);
+    const r = await fetch(`${PSI}?${qs}`, { signal: AbortSignal.timeout(PSI_TIMEOUT_MS) }).catch((e) => fail("http", `psi ${p.repo} ${(e as Error)?.name ?? "error"}`));
+    if (!r.ok) { discard(r); fail(r.status === 429 || r.status === 403 ? "rate" : "http", `psi ${p.repo} ${r.status}`); } // status only; the URL may hold the key
+    const s = parsePsi(await r.json().catch(() => null)) ?? fail("parse", `psi ${p.repo} unparseable`);
     return env.DB.prepare(
       "INSERT INTO lighthouse (project, week, performance, accessibility, best_practices, seo) VALUES (?,?,?,?,?,?) " +
       "ON CONFLICT(project, week) DO UPDATE SET performance=excluded.performance, accessibility=excluded.accessibility, best_practices=excluded.best_practices, seo=excluded.seo",
     ).bind(p.repo, week, s.performance, s.accessibility, s.best_practices, s.seo);
   });
   if (stmts.length) await env.DB.batch(stmts);
+  if (failed.length) {
+    const code = (["rate", "http", "parse"] as const).find((c) => failed.includes(c)) ?? "unknown"; // a quota answer explains the rest
+    throw new JobError(code, `psi ${failed.length}/${sites.length} failed`);
+  }
 }

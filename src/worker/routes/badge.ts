@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { canonicalName } from "../lib/alias";
+import { STAGES } from "../lib/github-parse";
 import { redirect, svg } from "../lib/http";
 
 export const NAME = /^[A-Za-z0-9._-]{1,100}$/;
@@ -29,13 +30,15 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
   if (!canon) return notFoundSvg();
   if (canon !== m[1]) return redirect(`/badge/${canon}.svg`);
   const p = await env.DB.prepare(
-    "SELECT p.repo, p.name, p.url, p.ci_state, u.up, u.uptime30d FROM projects p LEFT JOIN uptime_summary u ON u.project = p.repo WHERE p.name = ?",
-  ).bind(m[1]).first<{ repo: string; name: string; url: string | null; ci_state: string | null; up: number | null; uptime30d: number | null }>();
+    "SELECT p.repo, p.name, p.url, p.ci_state, p.stage, u.up, u.uptime30d FROM projects p LEFT JOIN uptime_summary u ON u.project = p.repo WHERE p.name = ?",
+  ).bind(m[1]).first<{ repo: string; name: string; url: string | null; ci_state: string | null; stage?: string | null; up: number | null; uptime30d: number | null }>();
   if (!p) return notFoundSvg();
 
   const up = p.url && p.up != null ? !!p.up : null, pct = p.url ? p.uptime30d : null;
   const ci = p.ci_state === "SUCCESS" ? "CI passing" : p.ci_state === "FAILURE" || p.ci_state === "ERROR" ? "CI failing" : p.ci_state ? "CI pending" : "no CI";
   const site = up === null ? "" : `${up ? "up" : "down"}${pct == null ? "" : ` ${pct}%`}`;
   const tone = ci === "CI failing" || up === false ? "bad" : ci === "CI pending" ? "warn" : ci === "CI passing" || up ? "ok" : "none";
-  return svg(renderBadge(p.name, site ? `${ci} | ${site}` : ci, tone));
+  // A README reader asks "how far is it, and does it work": the stage leads. CI is named when it fails, or when there is no stage.
+  const stage = (STAGES as readonly string[]).includes(p.stage ?? "") ? p.stage : null;
+  return svg(renderBadge(p.name, [stage, !stage || ci === "CI failing" ? ci : "", site].filter(Boolean).join(" | "), stage && tone === "warn" && up ? "ok" : tone));
 }

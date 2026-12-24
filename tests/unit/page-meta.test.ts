@@ -52,6 +52,13 @@ describe("/p/<name> social tags", () => {
     expect(long.length).toBeLessThanOrEqual(200);
     expect(long.endsWith("…")).toBe(true);
   });
+  it("drops the hub card's size when the picture is the project's own", () => {
+    const html = readFileSync("index.html", "utf8"), m = { title: "T", description: "D", url: "U", image: "I" };
+    expect(injectMeta(html, m)).toContain("og:image:width");
+    const own = injectMeta(html, { ...m, ownImage: true });
+    expect(own).not.toMatch(/og:image:(width|height)/);
+    expect(own).toContain('<meta property="og:image" content="I">');
+  });
   it("points og:image at the project's cover only when it has one", async () => {
     const img = async (r: object) => (await (await get(env({ "FROM projects": [r] }), "/p/alpha")).text()).match(/og:image" content="([^"]*)"/)![1];
     expect(await img(row)).toBe("https://h/og.png");
@@ -72,5 +79,12 @@ describe("/p/<name> social tags", () => {
     expect([moved.status, moved.headers.get("Location")]).toEqual([301, "/p/alpha"]);
     expect(await route(new Request("https://h/p/alpha", { method: "POST" }), env({}), "/p/alpha")).toBeNull();
     expect(await route(new Request("https://h/x"), env({}), "/x")).toBeNull();
+  });
+  it("/week has its own title and preview, needs no database, and is cached 5 minutes", async () => {
+    const r = await route(new Request("https://h/week"), env({}), "/week"), t = await r!.text();
+    expect([r!.status, r!.headers.get("Cache-Control")]).toEqual([200, "public, max-age=300"]);
+    expect(t).toContain("<title>This week · DevPulse</title>");
+    expect(t).toContain('<link rel="canonical" href="https://h/week">');
+    expect(await (await route(new Request("https://h/week", { method: "HEAD" }), env({}), "/week"))!.text()).toBe("");
   });
 });

@@ -2,7 +2,7 @@ import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status
 import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
-import { parseProjectPath, parseUrl, toProjectPath } from "./urlstate";
+import { isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
 
 const TITLE = "DevPulse";
 const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activity.";
@@ -26,6 +26,13 @@ let loadingD = false;
 const needDetail = () => {
   if (!D && !loadingD) { loadingD = true; import("./detail").then((m) => { D = m; renderRoute(); }, () => { loadingD = false; }); }
   return D;
+};
+
+let W: typeof import("./week") | undefined;
+let loadingW = false;
+const needWeek = () => {
+  if (!W && !loadingW) { loadingW = true; import("./week").then((m) => { W = m; renderRoute(); }, () => { loadingW = false; }); }
+  return W;
 };
 
 const pp = () => document.getElementById("pp")!;
@@ -213,10 +220,39 @@ function paintPage(name: string, p: Project | undefined) {
   root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
 }
 
+/** /week: the same full page on every width. `shown` holds the path, which no project name can be. */
+function paintWeek() {
+  const root = pp();
+  document.body.dataset.view = "project";
+  root.hidden = false;
+  if (projState === "loading" || !needWeek()) {
+    root.setAttribute("aria-busy", "true");
+    if (shown !== "") { const k = el("div", "", "skel body", { "aria-hidden": "true" }); add(k, el("i"), el("i"), el("i")); root.replaceChildren(back(), k); }
+    shown = "";
+    return;
+  }
+  const w = W!.weekOf(ps, commits, status, Date.now());
+  const key = JSON.stringify([projState, w.from.slice(0, 10), w.rows, w.quiet]), fresh = shown !== WEEK_PATH;
+  if (!fresh && (key === pageKey || (root.contains(document.activeElement) && !document.activeElement!.matches("h1")))) return;
+  const hadFocus = root.contains(document.activeElement);
+  root.removeAttribute("aria-busy");
+  shown = WEEK_PATH;
+  pageKey = key;
+  const page = el("div", "", "pp");
+  add(page, back(), W!.weekEl(w, projState, projBusy), navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end"));
+  root.replaceChildren(page);
+  if (fresh || hadFocus) root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  if (!fresh) return;
+  head(`This week · ${TITLE}`, "What changed across the projects in the last seven days.");
+  live.textContent = "This week";
+  scrollTo(0, 0);
+}
+
 /** List (with the pane when /p/<name> on desktop) or the project page, from the current path. */
 export function renderRoute() {
   const legacy = parseUrl("", location.hash).p; // old #p/<name> links
   if (legacy && parseProjectPath(location.pathname) === null) history.replaceState(history.state, "", toProjectPath(legacy));
+  if (isWeekPath(location.pathname)) { closePane(); return paintWeek(); }
   const name = parseProjectPath(location.pathname);
   const p = name === null ? undefined : ps.find((x) => x.name === name);
   if (name !== null && wide() && (projState === "loading" || p)) {

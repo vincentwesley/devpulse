@@ -52,7 +52,7 @@ self.addEventListener("fetch", (e) => {
   else if (u.pathname.startsWith("/assets/"))
     e.respondWith(caches.open(ASSETS).then(async (c) => (await c.match(r)) ?? fetch(r).then((res) => { if (res.ok) e.waitUntil(c.put(r, res.clone()).catch(() => {})); return res; })));
   else if (u.pathname.startsWith("/img/")) e.respondWith(imgFirst(e, r));
-  else if (r.mode === "navigate" && u.pathname.startsWith("/p/")) // project page: network, offline falls back to the cached "/" shell (same app)
+  else if (r.mode === "navigate" && (u.pathname.startsWith("/p/") || u.pathname === "/week")) // project page, This week: network, offline falls back to the cached "/" shell (same app)
     e.respondWith(fetch(r).catch(async () => (await (await caches.open(PAGE)).match("/")) ?? Response.error()));
   else if (r.mode === "navigate" && u.pathname === "/") e.respondWith(networkFirst(e, r, PAGE, "/"));
 });

@@ -1,5 +1,5 @@
 import { el } from "./api";
-import { parseProjectPath, toProjectPath } from "./urlstate";
+import { isWeekPath, parseProjectPath, toProjectPath } from "./urlstate";
 
 let handler: () => void = () => {};
 /** The router registers itself here so links and the palette can navigate without importing it. */
@@ -47,7 +47,7 @@ export function openDetail(name: string) {
 
 /** Close the pane (Back if we pushed its entry, else swap the URL to the list). */
 export function closeDetail() {
-  if (parseProjectPath(location.pathname) === null) return;
+  if (parseProjectPath(location.pathname) === null && !isWeekPath(location.pathname)) return;
   if (history.state?.route) history.back();
   else {
     history.replaceState(null, "", `/${location.search}`);

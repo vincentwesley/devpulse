@@ -22,6 +22,8 @@ html { scroll-padding-top: calc(var(--header-h) + var(--s3)); }
 .verdict[data-s="attn"] .dp-glyph::before { content: var(--glyph-attn); color: var(--attn-fg); }
 .iconbtn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: 44px; min-height: 44px; padding: 0 var(--s3); box-sizing: border-box; font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg); background: transparent; border: var(--rule-strong); border-radius: 0; cursor: pointer; }
 .kbd__k { display: none; }
+#week { text-decoration: none; gap: 0; }
+@media (max-width: 639.98px) { .week__this { display: none; } .week__w { text-transform: capitalize; } }
 @media (hover: hover) { .iconbtn:hover { color: var(--accent); border-color: var(--accent); } }
 @media (min-width: 480px) { #kbd { display: inline-flex; } }
 @media (min-width: 640px) { .top__upd { display: block; } .top__upd2 { display: none; } }

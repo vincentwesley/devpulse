@@ -46,4 +46,7 @@ export function parseProjectPath(pathname: string): string | null {
   const m = /^\/p\/([^/]+)\/?$/.exec(pathname);
   return m ? dec(m[1]).slice(0, 120) || null : null;
 }
+/** The page of what changed in the last seven days. */
+export const WEEK_PATH = "/week";
+export const isWeekPath = (pathname: string) => pathname === WEEK_PATH || pathname === `${WEEK_PATH}/`;
 export const toProjectPath = (name: string) => `/p/${encodeURIComponent(name)}`;

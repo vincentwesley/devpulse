@@ -5,12 +5,14 @@ import "./brand/logo-resize";
 import { renderActivity } from "./activity";
 import { renderContrib, renderFeatured, renderLangs, renderPulse, renderTotals } from "./bento";
 import { icon } from "./icons";
+import { navigate } from "./nav";
 import { renderPosts } from "./posts";
 import { renderProjects, showFailing } from "./projects";
 import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
 import { settle, updatedAgo } from "./ui";
+import { WEEK_PATH } from "./urlstate";
 
 const root = document.documentElement;
 const btn = document.querySelector<HTMLButtonElement>("#theme")!;
@@ -149,6 +151,11 @@ function refresh(slow: boolean): Promise<void> {
   })();
   return running;
 }
+document.getElementById("week")!.addEventListener("click", (e) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  navigate(WEEK_PATH);
+});
 setAttnHandler(showFailing);
 renderRoute(); // /p/<name> direct load: show the page shell now, content once data arrives
 refresh(true).then(() => {

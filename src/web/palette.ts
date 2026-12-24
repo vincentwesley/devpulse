@@ -108,7 +108,9 @@ function open(showHelp = false) {
   if (!showHelp) filter();
   dlg!.showModal();
   (showHelp ? help.querySelector("button")! : input).focus({ preventScroll: true }); // a long help opens at its title, not scrolled to Close
-  dlg!.scrollTop = 0;
+  const top = () => void (dlg!.scrollTop = 0);
+  top(); // Safari scrolls to the focused button anyway, a frame later
+  requestAnimationFrame(() => (top(), requestAnimationFrame(top)));
 }
 
 /** Open the palette (header hint button). */

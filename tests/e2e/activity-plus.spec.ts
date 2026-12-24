@@ -62,6 +62,8 @@ test("the project select narrows the feed and says how many it shows; axe clean"
   for (const theme of ["dark", "light"]) {
     if (theme === "light") await page.locator("#theme").click();
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // the rows just listed fade in: measured halfway, their colours are too pale
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
     expect((await new AxeBuilder({ page }).include("#activity").analyze()).violations).toEqual([]);
   }
 });

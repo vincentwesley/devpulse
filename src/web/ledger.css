@@ -178,3 +178,10 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
      the system highlight colour shows in every theme ("html" outranks the same rule in bento.css). */
   html .wk-col:focus-visible .bar, html .hub-chart .wk-col:focus-visible .hit { stroke: Highlight; }
 }
+
+/* Since your last visit (this device only) */
+.lg-since { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); padding: var(--s2) var(--s3); border-left: 3px solid var(--accent); background: var(--select); }
+.lg-since[hidden], .lg-since [hidden] { display: none; }
+.lg-since p { margin: 0; flex: 1 1 16rem; color: var(--fg); }
+.lg-new { display: inline-block; margin-left: var(--s2); padding: 1px 5px; vertical-align: 2px; font: 400 var(--fs-micro)/1.2 var(--font-label); color: var(--accent); border: 1px solid currentColor; text-transform: uppercase; white-space: nowrap; }
+@media (forced-colors: active) { .lg-new { color: CanvasText; } .lg-since { border-left-color: CanvasText; } }

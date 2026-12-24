@@ -23,11 +23,12 @@ async function open(page: Page, path: string, over: Record<string, unknown> = {}
 const week = (page: Page) => page.locator(".week");
 
 for (const width of [320, 1280]) {
-  test(`from the header at ${width} px: what changed, axe clean, no sideways scroll, and back again`, async ({ page }) => {
+  test(`from the hub at ${width} px: what changed, axe clean, no sideways scroll, and back again`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await open(page, "/");
-    const link = page.locator("#week");
-    await expect(link).toHaveAccessibleName(width < 640 ? /^week$/i : "This week");
+    // in the header where it fits; on a phone beside the Projects heading, so the header's verdict keeps its room
+    const link = page.getByRole("link", { name: width < 640 ? "What changed this week" : "This week", exact: true });
+    await expect(page.locator("a[href='/week']:visible")).toHaveCount(1);
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); // the header still fits
     await link.click();

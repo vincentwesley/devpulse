@@ -83,6 +83,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 @media (hover: hover) { .lg-table tr.proj:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); } }
 @media (pointer: fine) and (min-width: 769px) { .lg-table td { padding-block: var(--s2); } }
 @media (pointer: coarse), (max-width: 768px) { .lg-table td { padding-block: var(--s3); } .lg-table tr.proj { min-height: 44px; } }
+.lg-table .lg-gh th { position: static; padding: var(--s4) var(--s2) var(--s1); border-bottom: var(--rule-strong); }
 .lg-none { padding: var(--s5) var(--s2); color: var(--fg-muted); }
 .c-st { width: 2.25rem; text-align: center; }
 .c-name { width: 100%; max-width: 0; }
@@ -129,6 +130,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
   .c-up .lg-pct { display: inline; }
   .lg-tag { display: none; }
   .lg-table tr:not(.proj) { display: table-row; }
+  .lg-table tr.lg-gh, .lg-table .lg-gh th { display: block; }
   .lg-none { display: block; }
 }
 

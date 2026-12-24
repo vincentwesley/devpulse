@@ -1,6 +1,7 @@
 import "./views.css";
 import { add, el, fmtDate, marked, type Project, type Status } from "./api";
 import { relTime, rowState, safeColor, STATE_TEXT } from "./hubutil";
+import { seriesOf } from "./tiers";
 import { toProjectPath } from "./urlstate";
 
 // Other ways to see the project list: a board by stage (where each project is) and a timeline (when each one ran).
@@ -20,6 +21,21 @@ export function groupByStage(ps: Project[]): { stage: string; items: Project[] }
   const cols = new Map<string, Project[]>(STAGES.map((s) => [s, []]));
   for (const p of ps) cols.get(p.stage && known.has(p.stage) ? p.stage : "")!.push(p);
   return STAGES.map((stage) => ({ stage, items: cols.get(stage)! })).filter((c) => c.items.length);
+}
+
+/** A headed run of projects: a board column, or a headed part of the list and the timeline. */
+export interface GroupOf { label: string; key: string; items: Project[] }
+const byStage = (ps: Project[]): GroupOf[] => groupByStage(ps).map((c) => ({ label: STAGE_LABEL(c.stage), key: STAGE_KEY(c.stage), items: c.items }));
+/** List -> one group per series, each where its first project stands in the list; projects with no series come last. */
+export function groupBySeries(ps: Project[]): GroupOf[] {
+  const m = new Map<string, Project[]>();
+  for (const p of ps) { const s = seriesOf(p.repo); m.set(s, [...(m.get(s) ?? []), p]); }
+  return [...m].sort((a, b) => Number(!a[0]) - Number(!b[0]))
+    .map(([s, items]) => ({ label: s || "No series yet", key: `series-${s.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "none"}`, items }));
+}
+/** "Cosmos" + how many, for a group's heading. */
+export function groupHead(g: GroupOf): (Node | string)[] {
+  return [el("span", g.label), el("span", String(g.items.length), "vw-n", { "aria-label": `${g.items.length} ${g.items.length === 1 ? "project" : "projects"}` })];
 }
 
 const DAY = 86_400_000;
@@ -61,7 +77,7 @@ const monthYear = (t: number) => { const d = new Date(t); return `${MONTHS[d.get
 /** Pushed within this long = still being worked on: the bar runs to today. */
 export const ACTIVE_DAYS = 30;
 
-export interface ViewCtx { status: Status | null; bad: Set<string>; fresh: Set<string>; q?: string; now?: number }
+export interface ViewCtx { status: Status | null; bad: Set<string>; fresh: Set<string>; q?: string; now?: number; bySeries?: boolean }
 
 const newMark = () => { const n = el("span", "", "lg-new", { title: "Changed since your last visit" }); add(n, "new", el("span", " since your last visit", "sr-only")); return n; };
 function nameLink(p: Project, q = "") {
@@ -77,15 +93,15 @@ function statusDot(p: Project, bad: Set<string>) {
   return f;
 }
 
-/** Board: one column per stage that has projects, cards in list order. */
+/** Board: one column per stage (or series) that has projects, cards in list order. */
 export function board(list: Project[], ctx: ViewCtx): HTMLElement {
   const root = el("div", "", "vw-board");
   let i = 0;
-  for (const col of groupByStage(list)) {
-    const key = STAGE_KEY(col.stage);
+  for (const col of ctx.bySeries ? groupBySeries(list) : byStage(list)) {
+    const key = col.key;
     const sec = el("section", "", "vw-col", { "data-stage": key, "aria-labelledby": `vw-h-${key}` });
     const h = el("h3", "", "vw-colh", { id: `vw-h-${key}` });
-    add(h, el("span", STAGE_LABEL(col.stage)), el("span", String(col.items.length), "vw-n", { "aria-label": `${col.items.length} ${col.items.length === 1 ? "project" : "projects"}` }));
+    add(h, ...groupHead(col));
     const ul = el("ul", "", "vw-cards");
     for (const p of col.items) {
       const li = el("li", "", "vw-item vw-card");
@@ -98,6 +114,7 @@ export function board(list: Project[], ctx: ViewCtx): HTMLElement {
       const blurb = p.tagline ?? p.description;
       if (blurb) { const b = el("p", "", "vw-blurb"); add(b, marked(blurb, ctx.q ?? "")); add(li, b); }
       const meta = el("p", "", "vw-meta meta");
+      if (ctx.bySeries && p.stage) add(meta, el("span", p.stage)); // the columns no longer say it
       if (p.language) {
         const dot = el("i", "", "lg-dot", { "aria-hidden": "true" });
         dot.style.background = safeColor(p.languages?.find((l) => l.lang === p.language)?.color);
@@ -118,6 +135,7 @@ export function board(list: Project[], ctx: ViewCtx): HTMLElement {
 /** Timeline: each project's life from creation to its last push, its latest release marked, on one shared time axis. */
 export function timeline(list: Project[], ctx: ViewCtx): HTMLElement {
   const now = ctx.now ?? Date.now();
+  const heads = new Map<Project, GroupOf>(ctx.bySeries ? groupBySeries(list).map((g) => [g.items[0], g]) : []);
   const rows = list.map((p) => ({ p, s: spanOf(p) }));
   const dated = rows.filter((r) => r.s).map((r) => r.s!) as Span[];
   const ax = timeAxis(dated, now);
@@ -142,6 +160,14 @@ export function timeline(list: Project[], ctx: ViewCtx): HTMLElement {
 
   const ul = el("ul", "", "vw-rows");
   rows.forEach(({ p, s }, i) => {
+    const g = heads.get(p);
+    if (g) {
+      const h = el("h3", "", "vw-colh");
+      const gl = el("li", "", "vw-gh");
+      add(h, ...groupHead(g));
+      add(gl, h);
+      add(ul, gl);
+    }
     const li = el("li", "", "vw-item vw-row");
     li.dataset.name = p.name;
     li.style.setProperty("--i", String(Math.min(i, 20)));

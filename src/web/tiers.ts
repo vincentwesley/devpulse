@@ -7,21 +7,28 @@
 // on the hub, so its name must not be here either. Add its line when it is made public.
 
 export type Tier = 1 | 2 | 3 | 4; // 1 Lead, 2 Strong, 3 Middle, 4 Back
-export interface TierEntry { tier: Tier; order?: number } // order: 1 = first in its tier; unset = after the numbered ones
+// order: 1 = first in its tier; unset = after the numbered ones. series: the tracker's "Series" column (V), word for word; related
+// projects share one, and the list can group by it (?group=series).
+export interface TierEntry { tier: Tier; order?: number; series?: string }
 
 export const TIERS: Readonly<Record<string, TierEntry>> = {
   // 1 Lead
-  mosspdf: { tier: 1 }, editelier: { tier: 1 },
+  mosspdf: { tier: 1, series: "Local-First Tools" }, editelier: { tier: 1, series: "Local-First Tools" },
   // 2 Strong
-  devpulse: { tier: 2 }, metalensvgc: { tier: 2 }, clearslip: { tier: 2 },
+  devpulse: { tier: 2, series: "Dev Workflow" }, metalensvgc: { tier: 2, series: "MetaLens" },
+  clearslip: { tier: 2, series: "Browser Extensions" },
   // 3 Middle (Glass Compiler's repo also holds Glass Kernel, Glass Wasm, Small C, Glass Console and the language tools)
-  "glass-compiler": { tier: 3, order: 1 }, "bus-board": { tier: 3, order: 2 },
-  "little-sql": { tier: 3 }, "llm-microscope": { tier: 3 }, "tiny-gpt-lab": { tier: 3 }, raftkeep: { tier: 3 },
-  "black-hole": { tier: 3 }, "circuit-and-cpu-sim": { tier: 3 }, "earth-through-time": { tier: 3 },
-  "sg-time-machine": { tier: 3 }, squeeze: { tier: 3 }, "tldr-panel": { tier: 3 }, "sdf-forge": { tier: 3 },
+  "glass-compiler": { tier: 3, order: 1, series: "How It Works" }, "bus-board": { tier: 3, order: 2, series: "Singapore" },
+  "little-sql": { tier: 3, series: "Proven by Tests" }, "llm-microscope": { tier: 3, series: "AI in the Browser" },
+  "tiny-gpt-lab": { tier: 3, series: "AI in the Browser" }, raftkeep: { tier: 3, series: "Backend & Systems" },
+  "black-hole": { tier: 3, series: "Cosmos" }, "circuit-and-cpu-sim": { tier: 3, series: "How It Works" },
+  "earth-through-time": { tier: 3, series: "Cosmos" },
+  "sg-time-machine": { tier: 3, series: "Singapore" }, squeeze: { tier: 3, series: "Proven by Tests" },
+  "tldr-panel": { tier: 3, series: "Browser Extensions" }, "sdf-forge": { tier: 3, series: "Graphics Lab" },
   // 4 Back
-  "safe-regex": { tier: 4, order: 1 },
-  "lenia-atlas": { tier: 4 }, "koi-pond": { tier: 4 }, vincentwesley: { tier: 4 },
+  "safe-regex": { tier: 4, order: 1, series: "Proven by Tests" },
+  "lenia-atlas": { tier: 4, series: "Physics Toys" }, "koi-pond": { tier: 4, series: "Physics Toys" },
+  vincentwesley: { tier: 4, series: "Foundation" },
 };
 
 const bare = (repoOrName: string | null | undefined) => ((repoOrName ?? "").split("/").pop() ?? "").toLowerCase();
@@ -33,3 +40,5 @@ export const tierRank = (repoOrName: string | null | undefined): [number, number
   const t = tierOf(repoOrName);
   return [t?.tier ?? 5, t?.order ?? Number.MAX_SAFE_INTEGER];
 };
+/** The tracker's series for "owner/name" or "name"; "" when it has none. */
+export const seriesOf = (repoOrName: string | null | undefined): string => tierOf(repoOrName)?.series ?? "";

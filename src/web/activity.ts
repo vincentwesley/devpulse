@@ -2,6 +2,7 @@ import "./feed.css";
 import { add, el, link, show, type Commit, type Project, type Res } from "./api";
 import { firstLine, relTime } from "./hubutil";
 import { navLink } from "./nav";
+import { seriesOf } from "./tiers";
 import { toProjectPath } from "./urlstate";
 
 const STEP = 10;
@@ -39,7 +40,20 @@ export function feedItems(cs: Commit[], ps: Project[]): Item[] {
   return out.sort((a, b) => b.ts.localeCompare(a.ts));
 }
 
-let pick = ""; // project filter (a name), kept across refreshes on this page
+let pick = ""; // project filter (a name, or "series:<name>"), kept across refreshes on this page
+const SERIES = "series:";
+/** Series with two or more projects in the feed -> their project names, the most active series first. */
+export function feedSeries(items: Item[]): [string, Set<string>][] {
+  const m = new Map<string, { names: Set<string>; n: number }>();
+  for (const it of items) {
+    const s = it.name ? seriesOf(it.repo) || seriesOf(it.name) : "";
+    if (!s) continue;
+    const e = m.get(s) ?? { names: new Set<string>(), n: 0 };
+    e.names.add(it.name!); e.n++;
+    m.set(s, e);
+  }
+  return [...m].filter(([, e]) => e.names.size > 1).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).map(([s, e]) => [s, e.names]);
+}
 
 export function renderActivity(commits: Res<Commit[]>, projects: Res<Project[]> = { state: "empty" }) {
   show("activity", commits, (all) => {
@@ -49,10 +63,18 @@ export function renderActivity(commits: Res<Commit[]>, projects: Res<Project[]> 
     const counts = new Map<string, number>();
     for (const it of items) if (it.name) counts.set(it.name, (counts.get(it.name) ?? 0) + 1);
     const names = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n]) => n);
-    if (pick && !counts.has(pick)) pick = "";
+    const series = new Map(feedSeries(items));
+    if (pick && !counts.has(pick) && !series.has(pick.slice(SERIES.length))) pick = "";
     const bar = el("div", "", "act-bar");
     const sel = el("select", "", "act-pick", { id: "act-pick", name: "project" });
-    add(sel, el("option", "All projects", "", { value: "" }), ...names.map((n) => el("option", `${n} (${counts.get(n)})`, "", { value: n })));
+    const one = names.map((n) => el("option", `${n} (${counts.get(n)})`, "", { value: n }));
+    add(sel, el("option", "All projects", "", { value: "" }));
+    if (series.size) {
+      const gs = el("optgroup", "", "", { label: "Series" }), gp = el("optgroup", "", "", { label: "Projects" });
+      add(gs, ...[...series].map(([s, ns]) => el("option", `${s} (${[...ns].reduce((n, x) => n + counts.get(x)!, 0)})`, "", { value: SERIES + s })));
+      add(gp, ...one);
+      add(sel, gs, gp);
+    } else add(sel, ...one);
     sel.value = pick;
     const count = el("p", "", "meta act-count", { role: "status" });
     if (names.length > 1) add(bar, el("label", "Project", "meta", { for: "act-pick" }), sel, count);
@@ -60,7 +82,8 @@ export function renderActivity(commits: Res<Commit[]>, projects: Res<Project[]> 
     const more = el("button", "", "hs-btn act__more", { type: "button", "aria-expanded": "false" });
     let shown = STEP;
     const draw = (focusFrom = -1) => {
-      const list = pick ? items.filter((it) => it.name === pick) : items;
+      const inSeries = pick.startsWith(SERIES) ? series.get(pick.slice(SERIES.length)) : null;
+      const list = pick ? items.filter((it) => (inSeries ? inSeries.has(it.name ?? "") : it.name === pick)) : items;
       feed.replaceChildren();
       let n = 0, target: HTMLElement | null = null;
       for (const [day, group] of groupByDay(list.slice(0, shown))) {

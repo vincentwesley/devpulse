@@ -151,7 +151,7 @@ function refresh(slow: boolean): Promise<void> {
   })();
   return running;
 }
-document.getElementById("week")!.addEventListener("click", (e) => {
+for (const id of ["week", "week-m"]) document.getElementById(id)!.addEventListener("click", (e) => {
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   navigate(WEEK_PATH);

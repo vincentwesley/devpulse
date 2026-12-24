@@ -37,6 +37,8 @@
 .vw-rel { padding: 0 var(--s1); border: var(--rule); }
 
 /* ---- timeline ---- */
+.vw-gh { padding: var(--s4) 0 var(--s1); border-bottom: var(--rule-strong); }
+.lg-gh .vw-colh, .vw-gh .vw-colh { justify-content: flex-start; }
 .vw-tl { --who: 15rem; display: grid; gap: var(--s1); }
 .vw-axis, .vw-row { display: grid; grid-template-columns: var(--who) minmax(0, 1fr); column-gap: var(--s3); align-items: center; }
 .vw-ticks { position: relative; height: 1.5rem; border-bottom: var(--rule); container: vw-ticks / inline-size; }

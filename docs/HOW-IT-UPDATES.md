@@ -61,7 +61,7 @@ A plain-text excerpt for the project's page (`src/worker/lib/github-parse.ts:220
 
 ## Tiers: the one thing kept by hand
 
-The default order of the list comes from the "Showcase tier" and "Tier order" columns in the project tracker, copied into `src/web/tiers.ts:12` [TIERS]. The hub cannot read the tracker, so a tier changed there shows here only after someone edits that file and the hub is deployed. A project with no line sorts after every project that has one (`src/web/tiers.ts:34`).
+The default order of the list comes from the "Showcase tier" and "Tier order" columns (and the groups under *By series* from the "Series" column) in the project tracker, copied into `src/web/tiers.ts:12` [TIERS]. The hub cannot read the tracker, so a tier changed there shows here only after someone edits that file and the hub is deployed. A project with no line sorts after every project that has one (`src/web/tiers.ts:34`).
 
 Projects that must never show are in two lists, `HIDDEN_REPOS` and `HIDDEN_TAGS` (`src/worker/config.ts:37` [HIDDEN_REPOS], `:40` [HIDDEN_TAGS]). Those also need a deploy.
 
@@ -75,7 +75,7 @@ To look finished, all on the default branch:
 2. `docs/next-session.md` with the `## Status` block.
 3. A real screenshot in `showcase.image` (PNG, JPEG, WebP or GIF, committed in the repo).
 4. The live address in GitHub's "Website" field, or `showcase.site`.
-5. A line in `src/web/tiers.ts` once the tracker gives it a tier.
+5. A line in `src/web/tiers.ts` once the tracker gives it a tier (add its series too, word for word).
 
 Archiving a repo, making it private or giving it the `devpulse-ignore` topic takes it off the hub at the next sync, its page, card and cover included. Renaming one keeps its history, and old links lead to the new name (`src/worker/github.ts:265` [renames], `src/worker/lib/alias.ts:4` [canonicalName]).
 

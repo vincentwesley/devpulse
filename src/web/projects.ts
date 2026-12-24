@@ -8,7 +8,7 @@ import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
-import { board, groupByStage, LAYOUTS, timeline, type Layout } from "./views";
+import { board, groupBySeries, groupByStage, groupHead, LAYOUTS, timeline, type Layout } from "./views";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
 const { p: _p, ...seed } = parseUrl(location.search, "");
@@ -186,7 +186,10 @@ function build(ps: Project[]) {
     viewEls.set(k, b);
     add(views, b);
   }
-  add(bar, sw, sortBox, chips, lsel, views, topicBtn, clear, count);
+  // Related projects together, in every view: the tracker's series (tiers.ts), kept in the URL as ?group=series
+  const group = el("button", "By series", "lg-chip lg-group", { type: "button", "aria-pressed": "false" });
+  group.addEventListener("click", () => { view.group = view.group ? "" : "series"; redraw(); });
+  add(bar, sw, sortBox, chips, lsel, views, group, topicBtn, clear, count);
 
   const table = el("table", "", "lg-table", { role: "table" });
   add(table, el("caption", "Projects: status, activity, CI and uptime. Column headers sort the list.", "sr-only"));
@@ -263,7 +266,9 @@ function build(ps: Project[]) {
     const ch: Since | null = changesSince(all, visit?.base ?? null);
     if (!ch?.names.size) onlyNew = false;
     const pool = onlyNew && ch ? all.filter((p) => ch.names.has(p.name)) : all;
-    const list = sortFilter(pool, view.sort, view.lang, view.status, view.q, view.topic, bad);
+    const sorted = sortFilter(pool, view.sort, view.lang, view.status, view.q, view.topic, bad);
+    const bySeries = view.group === "series", groups = bySeries ? groupBySeries(sorted) : [];
+    const list = bySeries ? groups.flatMap((g) => g.items) : sorted;
     since.hidden = !ch;
     if (ch) {
       sinceMsg.textContent = sinceText(ch);
@@ -273,20 +278,30 @@ function build(ps: Project[]) {
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("lg-name") ? document.activeElement.dataset.vp : null;
     tbody.replaceChildren();
     const isList = view.layout === "list";
-    order = (view.layout === "board" ? groupByStage(list).flatMap((c) => c.items) : list).map((p) => p.name);
+    order = (view.layout === "board" && !bySeries ? groupByStage(list).flatMap((c) => c.items) : list).map((p) => p.name);
     table.hidden = !isList;
     alt.hidden = isList;
     wrap.classList.toggle("lg--alt", !isList);
     for (const [k, b] of viewEls) b.setAttribute("aria-pressed", String(view.layout === k));
+    group.setAttribute("aria-pressed", String(bySeries));
     if (!isList) {
-      const ctx = { status, bad, fresh: ch?.names ?? new Set<string>(), q: view.q };
+      const ctx = { status, bad, fresh: ch?.names ?? new Set<string>(), q: view.q, bySeries };
       alt.replaceChildren(list.length ? (view.layout === "board" ? board : timeline)(list, ctx) : el("p", "no projects match", "lg-none", { role: "status" }));
     } else alt.replaceChildren();
     // A column nobody has data for is dropped instead of showing a dash on every row.
     table.classList.toggle("no-spark", !all.some((p) => p.codeFreq?.length));
     table.classList.toggle("no-up", !all.some((p) => uptimeCell(p, status)));
     ssel.value = SORTS.some(([k]) => k === view.sort) ? view.sort : "showcase";
+    const heads = new Map(groups.map((g) => [g.items[0], g]));
     for (const p of isList ? list : []) {
+      const g = heads.get(p);
+      if (g) {
+        const htr = el("tr", "", "lg-gh", { role: "row" }), th = el("th", "", "", { role: "rowheader", colspan: String(COLS.length) }), h = el("div", "", "vw-colh");
+        add(h, ...groupHead(g));
+        add(th, h);
+        add(htr, th);
+        add(tbody, htr);
+      }
       const tr = row(p, status, bad, !!ch?.names.has(p.name), view.q);
       tr.dataset.name = p.name;
       add(tbody, tr);
@@ -320,7 +335,7 @@ function build(ps: Project[]) {
   ssel.addEventListener("change", () => { view.sort = ssel.value as Sort; paint(); });
   topicBtn.addEventListener("click", () => { view.topic = ""; syncPressed(); redraw(); });
   clear.addEventListener("click", () => {
-    Object.assign(view, { ...DEFAULT_VIEW, layout: view.layout }); // clearing filters keeps the chosen view
+    Object.assign(view, { ...DEFAULT_VIEW, layout: view.layout, group: view.group }); // clearing filters keeps the chosen view and grouping
     onlyNew = false;
     search.value = "";
     lsel.value = "";

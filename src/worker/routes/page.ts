@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { canonicalName } from "../lib/alias";
+import { readmeLead } from "../lib/github-parse";
 import { json, redirect } from "../lib/http";
 import { NAME } from "./badge";
 
@@ -35,7 +36,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
   const canon = NAME.test(name) ? await canonicalName(env, name) : null;
   if (canon && canon !== name) return redirect(`/p/${canon}`);
   const p = canon
-    ? await env.DB.prepare("SELECT name, description, tagline, cover_path FROM projects WHERE name = ?").bind(canon).first<{ name: string; description: string | null; tagline: string | null; cover_path: string | null }>()
+    ? await env.DB.prepare("SELECT name, description, tagline, cover_path, readme_excerpt FROM projects WHERE name = ?").bind(canon).first<{ name: string; description: string | null; tagline: string | null; cover_path: string | null; readme_excerpt: string | null }>()
     : null;
   const headers = new Headers(shell.headers); // keeps the static CSP / HSTS from public/_headers
   headers.delete("Content-Length"); headers.delete("ETag");
@@ -45,7 +46,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
   }
   const html = injectMeta(await shell.text(), {
     title: `${p.name} · DevPulse`,
-    description: clip(p.tagline || p.description || `Live health of ${p.name}: uptime, CI, activity.`, 200),
+    description: clip(p.tagline || p.description || readmeLead(p.readme_excerpt) || `Live health of ${p.name}: uptime, CI, activity.`, 200),
     url: `${origin}/p/${p.name}`,
     image: `${origin}${p.cover_path ? `/img/${p.name}` : "/og.png"}`,
   });

@@ -73,7 +73,8 @@ describe("/p and /img", () => {
     const cached = new Response("png", { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
     const match = vi.fn(async (k: Request) => (new URL(k.url).pathname === "/img/alpha" ? cached.clone() : undefined));
     vi.stubGlobal("caches", { default: { match, put: vi.fn() } });
-    const hit = await handleApi(new Request("http://x/img/alpha?v=1"), e);
+    const on = { ...env([{ name: "alpha", repo: "o/alpha", cover_path: "c.png" }]), RL: { limit } } as unknown as Env;
+    const hit = await handleApi(new Request("http://x/img/alpha?v=1"), on);
     expect([hit.status, await hit.text()]).toEqual([200, "png"]);
     expect(limit).toHaveBeenCalledTimes(1);
     expect((await handleApi(new Request("http://x/img/zzz"), e)).status).toBe(429);
@@ -81,5 +82,13 @@ describe("/p and /img", () => {
     // With tokens left, a miss goes through to the route as before.
     limit.mockImplementation(async () => ({ success: true }));
     expect((await handleApi(new Request("http://x/img/zzz"), e)).status).toBe(404);
+  });
+  it("a cover kept at the edge is not served once its project left the hub (made private, archived, renamed) or lost its cover", async () => {
+    const put = vi.fn();
+    vi.stubGlobal("caches", { default: { match: async () => new Response("png", { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } }), put } });
+    const gone = await handleApi(new Request("http://x/img/alpha"), env([]));
+    expect([gone.status, gone.headers.get("Cache-Control")]).toEqual([404, "no-store"]);
+    expect(await gone.text()).not.toContain("png");
+    expect(put).not.toHaveBeenCalled();
   });
 });

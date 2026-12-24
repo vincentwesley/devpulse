@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { BLOBS_MAX, BLOBS_TIMEOUT_MS, COMMITS_KEPT, COMMITS_PER_REPO, GQL_RETRY_DELAY_MS, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX_BYTES, README_MAX_BYTES, REPO_PAGE } from "./config";
-import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
+import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, fileProblems, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
 import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
 import { discard } from "./lib/http";
 
@@ -93,7 +93,7 @@ export async function fetchFiles(env: Env, ask: BlobWant[]): Promise<Map<string,
 // Each file's result is kept with the git id it came from (meta 'files'); a file with the same id is not read again.
 // Bump FILES_PARSE when dpPart, rmPart or ntPart change, so every file is read again on the first sync after the deploy;
 // the daily 00:00 UTC sync reads every file anyway, so a missed bump costs at most a day.
-export const FILES_PARSE = 1;
+export const FILES_PARSE = 2; // 2: parts also say what is wrong with a file (/api/health `files`)
 type PartKey = keyof FileParts;
 type CachedRepo = { v: number } & { [K in PartKey]?: { id: string; p: FileParts[K] } };
 export type FilesCache = Record<string, CachedRepo>;
@@ -295,7 +295,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
     db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).
-    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(hubGaps(repos))),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ ...hubGaps(repos), files: fileProblems(repos, byName, extras, README_MAX_BYTES, NOTES_MAX_BYTES) })),
     // Public repos whose notes say Scrapped: they have no projects row, so this is how they stay hidden when a notes call fails.
     db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(scrapped)),
     // Each public repo's file results with the git ids they came from (public repos only; the same data its projects row shows).

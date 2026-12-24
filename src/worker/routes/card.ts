@@ -1,11 +1,12 @@
 import type { Env } from "../env";
 import { canonicalName } from "../lib/alias";
+import { readmeLead } from "../lib/github-parse";
 import { redirect, svg } from "../lib/http";
 import { NAME, notFoundSvg, xml } from "./badge";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const FONT = "Verdana,Geneva,DejaVu Sans,sans-serif";
-interface P { name: string; description: string | null; stars: number | null; ci_state: string | null; url: string | null; tagline?: string | null }
+interface P { name: string; description: string | null; stars: number | null; ci_state: string | null; url: string | null; tagline?: string | null; readme_excerpt?: string | null }
 interface L { lang: string; bytes: number; color: string | null }
 
 /** github-readme-stats-style project card, 495x120. Every dynamic string goes through xml(); colours are validated hex. */
@@ -22,7 +23,7 @@ export function renderCard(p: P, langs: L[], up: boolean | null, pct: number | n
   const legend = top.slice(0, 3).map((l, i) => `<text x="${25 + i * 120}" y="94" font-size="11" fill="#9aa59a">${xml(l.lang.slice(0, 14))} ${Math.round((l.bytes / total) * 100)}%</text>`).join("");
   const ci = p.ci_state === "SUCCESS" ? "CI passing" : p.ci_state === "FAILURE" || p.ci_state === "ERROR" ? "CI failing" : p.ci_state ? "CI pending" : "no CI";
   const site = up == null ? "" : ` · ${up ? "up" : "down"}${pct == null ? "" : ` ${pct}%`}`;
-  const text = p.tagline || p.description || ""; // a declared tagline replaces the description line
+  const text = p.tagline || p.description || readmeLead(p.readme_excerpt) || ""; // a declared tagline replaces the description line
   const desc = text.slice(0, 70) + (text.length > 70 ? "…" : "");
   const stars = `★ ${p.stars ?? 0}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="495" height="120" viewBox="0 0 495 120" role="img" aria-label="${xml(p.name)}: ${xml(ci + site)}"><title>${xml(p.name)}</title>` +
@@ -43,7 +44,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
   if (!n) return notFoundSvg();
   if (n !== m[1]) return redirect(`/card/${n}.svg`);
   const [proj, langs, upt] = (await env.DB.batch([
-    env.DB.prepare("SELECT name, description, stars, ci_state, url, tagline FROM projects WHERE name = ?").bind(n),
+    env.DB.prepare("SELECT name, description, stars, ci_state, url, tagline, readme_excerpt FROM projects WHERE name = ?").bind(n),
     env.DB.prepare("SELECT lang, bytes, color FROM languages WHERE repo = (SELECT repo FROM projects WHERE name = ?)").bind(n),
     env.DB.prepare("SELECT up, uptime30d FROM uptime_summary WHERE project = (SELECT repo FROM projects WHERE name = ?)").bind(n),
   ])) as { results: any[] }[];

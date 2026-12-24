@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { nameTag, parseDeps } from "../lib/github-parse";
+import { nameTag, parseDeps, readmeLead } from "../lib/github-parse";
 import { json } from "../lib/http";
 import { withPct } from "./stats";
 
@@ -56,7 +56,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
       ci: ciOf(p.repo, p.ci_state), ciState: p.ci_state,
       lighthouse: l ? { week: l.week, performance: l.performance, accessibility: l.accessibility, best_practices: l.best_practices, seo: l.seo } : null,
       deps: parseDeps(p.deps ?? "[]").map((u) => ({ url: u, name: apiBy.get(u)?.name ?? u, indicator: apiBy.get(u)?.indicator ?? "unknown" })),
-      description: p.description, topics: topicsOf(p.topics), language: p.language,
+      description: p.description ?? (p.tagline ? null : readmeLead(p.readme_excerpt)), topics: topicsOf(p.topics), language: p.language,
       stars: p.stars ?? 0, forks: p.forks ?? 0, createdAt: p.created_at, pushedAt: p.pushed_at,
       release: p.release_tag ? { tag: p.release_tag, at: p.release_at } : null,
       license: p.license, commitCount: p.commit_count, loc: p.loc,

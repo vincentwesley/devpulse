@@ -51,7 +51,9 @@ export async function handleApi(req: Request, env: Env): Promise<Response> {
     const cache = typeof caches === "undefined" || req.method !== "GET" || !isCached(pathname) ? undefined : (caches as unknown as { default: Cache }).default;
     const key = new Request(new URL(pathname, origin));
     const hit = await cache?.match(key);
-    if (hit) return hit;
+    // Covers are kept at the edge for 24 h. A repo that was made private, archived or taken off the hub since then must not keep
+    // showing its picture, so a stored cover is only served while the project still has one (one small D1 read).
+    if (hit && (!isImg || (await img.stillShown(env, pathname)))) return hit;
     const imgRl = isImg ? await limited(req, env) : null;
     if (imgRl) return imgRl;
     const res = await dispatch(req, env, pathname);

@@ -115,6 +115,28 @@ export function imagePath(v: unknown): string | null {
   return IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".") ? img : null;
 }
 
+/** Why the hub shows less from a repo's `.devpulse.json` than it says, in fixed words (never the file's own text), or null when all
+ *  of it is used. A missing file is fine: it is optional. */
+export function devpulseProblem(text: string | null | undefined): string | null {
+  if (text == null) return null;
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { return "not valid JSON, nothing in it is used"; }
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(j)) return "not a JSON object, nothing in it is used";
+  const bad: string[] = [];
+  if (j.deps !== undefined && Array.isArray(j.deps) ? j.deps.length && !parseDeps(text).length : j.deps !== undefined) bad.push("deps");
+  if (j.showcase !== undefined) {
+    const s = j.showcase, used = parseShowcase(text);
+    if (!isObj(s)) bad.push("showcase");
+    else {
+      for (const k of ["tagline", "image", "site"] as const) if (s[k] !== undefined && s[k] !== null && !used[k]) bad.push(`showcase.${k}`);
+      if (s.featured !== undefined && typeof s.featured !== "boolean") bad.push("showcase.featured");
+      if (s.links !== undefined && (!Array.isArray(s.links) || s.links.length !== used.links.length)) bad.push("showcase.links");
+    }
+  }
+  return bad.length ? `not used because it isn't valid: ${bad.join(", ")}` : null;
+}
+
 const README_IMAGES = 32 * 1024, LINE_MAX = 2000;
 /** The first picture a README shows from its own repo, as a cover when .devpulse.json names none. Markdown `![..](path)`
  *  and HTML `<img src="path">`, outside code fences and comments; links to other sites (badges, user-attachments) are skipped,
@@ -228,6 +250,17 @@ export function readmeExcerpt(md: string | null | undefined): string | null {
   return out ? (out.length > EXCERPT ? out.slice(0, EXCERPT - 1).trimEnd() + "…" : out) : null;
 }
 
+const LEAD_MIN = 20, LEAD_MAX = 200;
+/** The first real paragraph of a stored README excerpt, for a project with no tagline and no GitHub description: one line, at most
+ *  200 characters (cut at a word). Bullets and one-word lines don't count. Null when there is none. */
+export function readmeLead(excerpt: string | null | undefined): string | null {
+  const p = (excerpt ?? "").split(/\n+/).map((l) => l.trim()).find((l) => l.length >= LEAD_MIN && !l.startsWith("- "));
+  if (!p) return null;
+  if (p.length <= LEAD_MAX) return p;
+  const cut = p.slice(0, LEAD_MAX - 1), sp = cut.lastIndexOf(" ");
+  return `${(sp > LEAD_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[\s.,;:]+$/, "")}…`;
+}
+
 // ---- GraphQL `viewer.repositories` -> public project rows + private aggregates ----
 
 export interface GqlRepo {
@@ -269,23 +302,33 @@ const langsOf = (n: GqlRepo): Lang[] =>
 /** A repo's stage and the date on its notes' `Updated:` line, keyed by `owner/name`. Public repos only. */
 export interface StageInfo { stage: Stage | null; updated: string | null }
 /** Everything the hub takes from a public repo's files: `.devpulse.json` (deps, showcase), README excerpt, notes stage. */
-export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null }
+export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null; bad?: FileProblem[] }
+/** One file the hub can't use as written, for /api/health. `problem` is always our own words. */
+export interface FileProblem { file: string; problem: string }
 export type ExtraMap = ReadonlyMap<string, Extra>;
 
 // What each file gives, on its own, so the sync can keep a file's result while its git id stays the same (github.ts).
-export interface DpPart { deps: string[]; showcase: Showcase }
+export interface DpPart { deps: string[]; showcase: Showcase; bad?: string }
 export interface RmPart { readme: string | null; image: string | null }
-export type NtPart = StageInfo;
+export type NtPart = StageInfo & { bad?: string };
 export interface FileParts { dp: DpPart; rm: RmPart; nt: NtPart }
 export const dpPart = (devpulse: string | null | undefined): DpPart => {
   const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
-  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp) };
+  const bad = devpulse && !dp ? "over 8 KB, not read" : devpulseProblem(devpulse);
+  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), ...(bad ? { bad } : {}) };
 };
 export const rmPart = (readme: string | null | undefined): RmPart => ({ readme: readmeExcerpt(readme), image: readmeImage(readme) });
-export const ntPart = (notes: string | null | undefined): NtPart => parseStage(notes);
+/** Notes that exist but give no stage say why, so /api/health can tell "no Status line" from "a word the hub doesn't know". */
+export const ntPart = (notes: string | null | undefined): NtPart => {
+  const s = parseStage(notes);
+  if (s.stage || notes == null) return s;
+  return { ...s, bad: /^\s*(?:[-*+]\s+)?(?:\*\*|__)?status(?:\*\*|__)?\s*:/im.test(notes.slice(0, NOTES_SCAN)) ? "the Status line isn't under a \"## Status\" heading, or its word isn't a known stage" : "no Status line near the top" };
+};
+const DP_FILE = ".devpulse.json", NT_FILE = "docs/next-session.md";
 /** One project's file data from its three parts. .devpulse.json's picture wins; else the README's first own picture. */
 export const extraFromParts = ({ dp, rm, nt }: FileParts): Extra =>
-  ({ deps: [...dp.deps], showcase: { ...dp.showcase, links: [...dp.showcase.links], image: dp.showcase.image ?? rm.image }, readme: rm.readme, stage: nt.stage, updated: nt.updated });
+  ({ deps: [...dp.deps], showcase: { ...dp.showcase, links: [...dp.showcase.links], image: dp.showcase.image ?? rm.image }, readme: rm.readme, stage: nt.stage, updated: nt.updated,
+    bad: [...(dp.bad ? [{ file: DP_FILE, problem: dp.bad }] : []), ...(nt.bad ? [{ file: NT_FILE, problem: nt.bad }] : [])] });
 
 /** Extra from the files' text (any may be null: missing, too big or not fetched). */
 export function extraFromText(devpulse: string | null | undefined, readme: string | null | undefined, notes: string | null | undefined): Extra {
@@ -380,6 +423,20 @@ export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS): HubGaps {
   };
   // noCover: no showcase.image, so the project page has no picture (a repo fixes it with a real screenshot in .devpulse.json).
   return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image) };
+}
+
+const FILE_LIST = 60;
+/** Files the hub shows less for, by public repo name: broken or oversized ones, and notes with no usable stage. From the sizes and
+ *  text the sync already has, so no extra GitHub call. A repo whose files weren't read this time is left out rather than guessed. */
+export function fileProblems(pub: PubRepo[], nodes: ReadonlyMap<string, GqlRepo>, extras: ExtraMap, readmeMax: number, notesMax: number): (FileProblem & { repo: string })[] {
+  const over = (b: GqlRepo["object"], max: number) => typeof b?.byteSize === "number" && b.byteSize > max;
+  return pub.flatMap((r) => {
+    const n = nodes.get(r.full_name), out = [...(extras.get(r.full_name)?.bad ?? [])];
+    if (over(n?.object, MAX_DEPS_FILE)) out.push({ file: DP_FILE, problem: "over 8 KB, not read" });
+    if (over(n?.notes, notesMax)) out.push({ file: NT_FILE, problem: "over 32 KB, not read" });
+    if (over(n?.readme, readmeMax)) out.push({ file: "README.md", problem: "over 32 KB, not read" });
+    return out.map((p) => ({ repo: r.name, ...p }));
+  }).sort((a, b) => a.repo.localeCompare(b.repo) || a.file.localeCompare(b.file)).slice(0, FILE_LIST);
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

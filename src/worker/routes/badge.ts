@@ -4,7 +4,10 @@ import { STAGES } from "../lib/github-parse";
 import { redirect, svg } from "../lib/http";
 
 export const NAME = /^[A-Za-z0-9._-]{1,100}$/;
-export const xml = (s: string) => s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
+/** Half of an emoji or other character outside the Basic Multilingual Plane, left by cutting a string short: not allowed in XML
+ *  (the whole card or feed would fail to open) and refused by encodeURI. Replaced with U+FFFD. */
+export const wellFormed = (s: string) => s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+export const xml = (s: string) => wellFormed(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!);
 const COLORS = { ok: "#1f7a4d", warn: "#9a6700", bad: "#b3261e", none: "#6e7781" } as const;
 // ponytail: width = chars * 6.6 (Verdana 11px average); long-tail glyphs can clip a pixel or two.
 const w = (s: string) => Math.ceil(s.length * 6.6) + 12;

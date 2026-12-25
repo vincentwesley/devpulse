@@ -34,9 +34,11 @@ export function isoWeek(d: Date): string {
  * `/api/health` shows it: before, every call could fail (no score ever stored) while the job still reported ok.
  */
 export async function runPsi(env: Env, now = new Date()): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT repo, url FROM projects WHERE url IS NOT NULL ORDER BY pushed_at DESC").all<{ repo: string; url: string }>();
+  const { results } = await env.DB.prepare("SELECT p.repo, p.url, (SELECT MAX(week) FROM lighthouse l WHERE l.project = p.repo) AS last FROM projects p WHERE p.url IS NOT NULL ORDER BY p.pushed_at DESC").all<{ repo: string; url: string; last: string | null }>();
   const week = isoWeek(now);
-  const sites = results.slice(0, MAX_SITES);
+  // More sites than one run may measure (free plan: 50 subrequests): the ones measured longest ago go first, never-measured
+  // first, so with 40 sites each one is measured at least every second week instead of the oldest ten never.
+  const sites = results.map((p, i) => ({ p, i })).sort((a, b) => (a.p.last ?? "").localeCompare(b.p.last ?? "") || a.i - b.i).slice(0, MAX_SITES).map((x) => x.p);
   const failed: ErrCode[] = [];
   const fail = (code: ErrCode, m: string): never => { failed.push(code); throw new Error(m); };
   const stmts = await pool(sites, 5, async (p) => {

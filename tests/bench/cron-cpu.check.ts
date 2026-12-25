@@ -10,7 +10,7 @@ import type { Env } from "../../src/worker/env";
 import { fakeDb } from "../unit/_db";
 import { cronFixture } from "./cron-seed";
 
-const fx = cronFixture();
+const fx = cronFixture(Number(process.env.BENCH_PUBLIC ?? 25)); // BENCH_PUBLIC=60: the hub with 60 public projects
 const respond = (body: string) => new Response(body, { headers: { "Content-Type": "application/json", "GitHub-Authentication-Token-Expiration": "2027-10-23 00:00:00 UTC" } });
 vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);

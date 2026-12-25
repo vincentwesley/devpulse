@@ -3,7 +3,7 @@ import "./ledger.css";
 import { add, el, fmtDate, marked, NODATA, show, type Commit, type Project, type Res, type Status } from "./api";
 import { icon } from "./icons";
 import { ciOf, dayClass, fmtPct, openIncidentRepos, plural, relTime, rowState, safeColor, siteFor, sortFilter, STATE_TEXT, type Sort, type StatusFilter } from "./hubutil";
-import { focusPaneTitle, navigate, openDetail } from "./nav";
+import { byKeyboard, focusPaneTitle, navigate, openDetail } from "./nav";
 import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
@@ -226,7 +226,7 @@ function build(ps: Project[]) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     openDetail(name);
-    if (e.detail === 0) focusPaneTitle(); // keyboard: move into the pane (Esc comes back to this row)
+    if (byKeyboard(e)) focusPaneTitle(); // keyboard: move into the pane (Esc comes back to this row)
   };
   const onRow = (e: MouseEvent) => {
     const t = e.target as Element;

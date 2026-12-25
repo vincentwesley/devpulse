@@ -90,10 +90,20 @@ export async function checkStatuspage(env: Env, urls: string | string[]): Promis
 
 const originOf = (u: string) => { try { return new URL(u).origin; } catch { return u; } };
 
+/**
+ * The sites this slot checks: all of them while there are at most MAX_SITES (the free plan's 50 subrequests a run), else the
+ * MAX_SITES checked longest ago, never-checked first, so every site takes its turn (60 sites: each one every 30 minutes) and a
+ * finished project's site is never dropped for being pushed to less often. Ties keep the newest push first.
+ */
+export function pickSites<T extends { url: string | null; checked?: number | null }>(rows: T[], max = MAX_SITES): T[] {
+  const sites = rows.filter((p) => p.url);
+  if (sites.length <= max) return sites;
+  return sites.map((p, i) => ({ p, i })).sort((a, b) => (a.p.checked ?? -1) - (b.p.checked ?? -1) || a.i - b.i).slice(0, max).map((x) => x.p);
+}
+
 export async function runUptime(env: Env, withStatuspages = false): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT repo, url, deps FROM projects ORDER BY pushed_at DESC").all<{ repo: string; url: string | null; deps: string | null }>();
-  // ponytail: only the MAX_SITES most recently pushed sites are monitored (subrequest cap); raise with a paid plan.
-  const sites = results.filter((p) => p.url).slice(0, MAX_SITES);
+  const { results } = await env.DB.prepare("SELECT p.repo, p.url, p.deps, u.updated_at AS checked FROM projects p LEFT JOIN uptime_summary u ON u.project = p.repo ORDER BY p.pushed_at DESC").all<{ repo: string; url: string | null; deps: string | null; checked: number | null }>();
+  const sites = pickSites(results);
   const urlOf = new Map(sites.map((p) => [p.repo, p.url!]));
   const self = { host: hostOf(env.SELF_URL), assets: env.ASSETS };
   const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!, self));

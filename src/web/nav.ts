@@ -11,6 +11,12 @@ export function navigate(path: string) {
   handler();
 }
 
+// Firefox gives a link clicked with Enter detail 1 (Chromium and Safari give 0), so a recent Enter or Space keydown also counts.
+let keyAt = -Infinity;
+globalThis.addEventListener?.("keydown", (e) => { if (e.key === "Enter" || e.key === " ") keyAt = e.timeStamp; }, true);
+/** Was this click made with the keyboard (Enter or Space on a link or button)? */
+export const byKeyboard = (e: MouseEvent) => e.detail === 0 || e.timeStamp - keyAt < 300;
+
 /** Real <a href> (opens in a new tab / copies fine); a plain left click navigates in place. */
 export function navLink(text: string, path: string, cls = "", label = "") {
   const a = el("a", text, cls, { href: path });
@@ -19,7 +25,7 @@ export function navLink(text: string, path: string, cls = "", label = "") {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     navigate(path);
-    if (e.detail === 0 && parseProjectPath(path) !== null) focusPaneTitle(a); // keyboard on desktop: into the pane
+    if (byKeyboard(e) && parseProjectPath(path) !== null) focusPaneTitle(a); // keyboard on desktop: into the pane
   });
   return a;
 }

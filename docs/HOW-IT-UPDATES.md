@@ -83,6 +83,26 @@ Archiving a repo, making it private or giving it the `devpulse-ignore` topic tak
 
 Its `files` list names the files the hub can't use as written, with the reason: a `.devpulse.json` that isn't valid, notes without a readable Status line, or a file that is too big (`src/worker/lib/github-parse.ts:431` [fileProblems]).
 
+## Free plan: limits and headroom
+
+Read from Cloudflare's own pages on 25 Dec 2026; measured with 60 public projects and 34 live sites (Inbox 325). The hub must stay on the free plan.
+
+| Limit (Workers Free) | Source | Measured | Headroom |
+|---|---|---|---|
+| 50 subrequests (fetches) per run | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) | worst slot of a whole week 50, with 130 public repos and every site failing (`tests/unit/budget.test.ts`, part of `npm test`) | none in that worst case; the test fails if any slot needs 51 |
+| 1,000 D1 queries per run | [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) | worst slot 25 (`budget.test.ts` holds it under 50) | about 40 times |
+| 100,000 D1 rows written a day, enforced since 1 Sep 2026: over it, every query fails until 00:00 UTC | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [changelog](https://developers.cloudflare.com/changelog/post/2026-09-01-d1-free-tier-limit-enforcement/) | full sync with nothing new 0 rows (was 2,885: every project, language and kept commit was written again each time); one repo pushed 8; an uptime slot of 30 sites 210. A day: about 20,000 for uptime plus about 8 per push | about 5 times on a quiet day, still about 3 times with 1,000 pushes |
+| 5,000,000 D1 rows read a day | [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) | full sync about 8,300, uptime slot 273: at most about 830,000 a day even if every slot ran a full sync | about 6 times |
+| 10 ms CPU per cron run | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) | Node, warm median: full sync 19 ms with every file read, 8 ms when no file changed, change check 0.4 ms, uptime 1 ms (`tests/bench/cron-cpu.check.ts`, `BENCH_PUBLIC=60`). Cloudflare's own numbers on 22-23 Dec with 25 projects: full syncs 30-75 ms, no run stopped | over, as it already is today. Cloudflare allows short overruns; see "If it ever stops" |
+| 5 cron triggers per account | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) | 1 (`wrangler.jsonc`) | 4 |
+| 100,000 requests a day | [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) | 96 cron runs plus page views; answers are cached at the edge for 5 minutes | plenty for a personal hub |
+
+More live sites than one run may check (30): each slot checks the 30 checked longest ago, so every site takes its turn (34 sites: each one at least every 30 minutes), and Lighthouse measures the 30 measured longest ago each Monday (`src/worker/uptime.ts` [pickSites], `src/worker/psi.ts` [runPsi]). Before 25 Dec the 30 most recently pushed were checked and the rest never were.
+
+Rows written: `npx vitest run --config tests/bench/vitest.config.ts tests/bench/d1-writes.check.ts` (Node 24) runs a day's work on a throwaway local D1 with every migration and prints D1's own row counts.
+
+**If it ever stops:** the CPU limit is the one at risk. Cloudflare's dashboard (Workers, devpulse, Metrics) shows "Exceeded CPU" when a run is cut; the hub then keeps its last good data and `/api/health` says the job is late. The fix is splitting the full sync across two runs, not a paid plan.
+
 ## What goes stale if a step stops
 
 | If this stops | What you see | How you find out |

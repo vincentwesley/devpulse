@@ -107,7 +107,11 @@ export interface Showcase { featured: boolean; tagline: string | null; image: st
 const IMAGE = /^[A-Za-z0-9._/-]{1,200}\.(png|jpe?g|webp|gif)$/;
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\x00-\x1F\x7F]/;
-const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) ? v.trim() : null);
+// Characters that reorder or hide the text around them: a tagline or link label with one could show other words than it holds.
+export const BIDI = /[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) && !BIDI.test(v) ? v.trim() : null);
+/** GitHub's own text (a description, a commit headline): control, direction and invisible characters taken out. */
+export const plainText = (s: string): string => s.replace(new RegExp(`${CTRL.source}|${BIDI.source}`, "g"), "");
 
 /** A repo-relative picture path the /img route may serve (png, jpeg, webp or gif; no "..", "." or leading "/"), else null. */
 export function imagePath(v: unknown): string | null {
@@ -348,9 +352,9 @@ export function extraFromRow(r: StoredExtra): Extra {
 const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_updated: string | null } => {
   const s = n.isPrivate ? undefined : extras.get(n.nameWithOwner); // private repos' files are never fetched
   return {
-    // The GitHub "Website" field wins; a public repo without one (or with a non-https one) can name its live site in
+    // The GitHub "Website" field wins; a public repo without one (or with a non-https one, never kept) can name its live site in
     // .devpulse.json showcase.site, so a new project gets its link, uptime and Lighthouse without a repo setting.
-    full_name: n.nameWithOwner, name: n.name, homepage: isHttps(n.homepageUrl?.trim()) ? n.homepageUrl! : s?.showcase.site ?? n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
+    full_name: n.nameWithOwner, name: n.name, homepage: isHttps(n.homepageUrl?.trim()) ? n.homepageUrl! : s?.showcase.site ?? null, private: n.isPrivate, archived: !!n.isArchived,
     topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
     stage: s?.stage ?? null, stage_updated: s?.stage ? s.updated : null,
   };
@@ -368,7 +372,7 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Ex
   return {
     ...r,
     repo_id: n.id ?? null,
-    description: n.description?.trim() || null, language: n.primaryLanguage?.name ?? null,
+    description: plainText(n.description ?? "").trim() || null, language: n.primaryLanguage?.name ?? null,
     stars: n.stargazerCount ?? 0, forks: n.forkCount ?? 0, created_at: n.createdAt ?? null,
     release_tag: n.latestRelease?.tagName ?? null, release_at: n.latestRelease?.publishedAt ?? null,
     license: n.licenseInfo?.spdxId && n.licenseInfo.spdxId !== "NOASSERTION" ? n.licenseInfo.spdxId : n.licenseInfo?.name ?? null,
@@ -378,7 +382,7 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Ex
     showcase: x.showcase,
     readme: x.readme, // public repos only: mapPublic never runs for private ones
     commits: (t?.history?.nodes ?? []).flatMap((c) =>
-      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: (c.messageHeadline ?? "").split("\n")[0], url: c.url ?? commitUrl(n.nameWithOwner, c.oid), author: c.author?.user?.login ?? c.author?.name ?? "unknown", ts: c.committedDate ?? "" }] : []),
+      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: plainText((c.messageHeadline ?? "").split("\n")[0]), url: c.url ?? commitUrl(n.nameWithOwner, c.oid), author: plainText(c.author?.user?.login ?? c.author?.name ?? "") || "unknown", ts: c.committedDate ?? "" }] : []),
   };
 }
 

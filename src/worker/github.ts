@@ -265,8 +265,13 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   const renames = repos.flatMap((r) => { const old = r.repo_id ? idToRepo.get(r.repo_id) : undefined; return old && old !== r.full_name ? [{ old, to: r.full_name, name: r.name }] : []; });
   const bare = (full: string) => full.split("/").pop()!;
 
-  // Every selected repo gets updated_at=ts, so stale projects are `updated_at <> ts` (one bound param, however many repos).
+  // A project row is written only when something in it changed (updated_at = when it last changed); projects that left the
+  // list go by name (one bound JSON param, however many repos).
   // Private repos: aggregates only (language bytes, repo + commit counts); nothing identifying is ever bound.
+  // The commits the trim at the end of this batch keeps (each repo's newest COMMITS_PER_REPO, and the newest COMMITS_KEPT of all).
+  const newest = repos.flatMap((r) => r.commits).sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, COMMITS_KEPT);
+  const keep = new Set([...newest, ...repos.flatMap((r) => [...r.commits].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, COMMITS_PER_REPO))].map((c) => c.sha));
+  const kept = (r: (typeof repos)[number]) => r.commits.filter((c) => keep.has(c.sha));
   await db.batch([
     ...renames.flatMap((x) => [
       ...RENAMED.map(([t, col]) => db.prepare(`UPDATE OR IGNORE ${t} SET ${col}=? WHERE ${col}=?`).bind(x.to, x.old)),
@@ -278,34 +283,38 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ...repos.flatMap((r) => [
       db.prepare(
         "INSERT INTO projects (repo,name,url,topics,deps,description,language,stars,forks,created_at,pushed_at,release_tag,release_at,license,commit_count,ci_state,tagline,featured,cover_path,readme_excerpt,links_json,updated_at,repo_id,stage,stage_updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
-        "ON CONFLICT(repo) DO UPDATE SET name=excluded.name,url=excluded.url,topics=excluded.topics,deps=excluded.deps,description=excluded.description,language=excluded.language,stars=excluded.stars,forks=excluded.forks,created_at=excluded.created_at,pushed_at=excluded.pushed_at,release_tag=excluded.release_tag,release_at=excluded.release_at,license=excluded.license,commit_count=excluded.commit_count,ci_state=excluded.ci_state,tagline=excluded.tagline,featured=excluded.featured,cover_path=excluded.cover_path,readme_excerpt=excluded.readme_excerpt,links_json=excluded.links_json,updated_at=excluded.updated_at,repo_id=excluded.repo_id,stage=excluded.stage,stage_updated=excluded.stage_updated",
+        "ON CONFLICT(repo) DO UPDATE SET name=excluded.name,url=excluded.url,topics=excluded.topics,deps=excluded.deps,description=excluded.description,language=excluded.language,stars=excluded.stars,forks=excluded.forks,created_at=excluded.created_at,pushed_at=excluded.pushed_at,release_tag=excluded.release_tag,release_at=excluded.release_at,license=excluded.license,commit_count=excluded.commit_count,ci_state=excluded.ci_state,tagline=excluded.tagline,featured=excluded.featured,cover_path=excluded.cover_path,readme_excerpt=excluded.readme_excerpt,links_json=excluded.links_json,updated_at=excluded.updated_at,repo_id=excluded.repo_id,stage=excluded.stage,stage_updated=excluded.stage_updated " +
+        // only a row that changed is written: D1's free plan allows 100,000 rows written a day (docs/HOW-IT-UPDATES.md, "Free plan")
+        "WHERE projects.name IS NOT excluded.name OR projects.url IS NOT excluded.url OR projects.topics IS NOT excluded.topics OR projects.deps IS NOT excluded.deps OR projects.description IS NOT excluded.description OR projects.language IS NOT excluded.language OR projects.stars IS NOT excluded.stars OR projects.forks IS NOT excluded.forks OR projects.created_at IS NOT excluded.created_at OR projects.pushed_at IS NOT excluded.pushed_at OR projects.release_tag IS NOT excluded.release_tag OR projects.release_at IS NOT excluded.release_at OR projects.license IS NOT excluded.license OR projects.commit_count IS NOT excluded.commit_count OR projects.ci_state IS NOT excluded.ci_state OR projects.tagline IS NOT excluded.tagline OR projects.featured IS NOT excluded.featured OR projects.cover_path IS NOT excluded.cover_path OR projects.readme_excerpt IS NOT excluded.readme_excerpt OR projects.links_json IS NOT excluded.links_json OR projects.repo_id IS NOT excluded.repo_id OR projects.stage IS NOT excluded.stage OR projects.stage_updated IS NOT excluded.stage_updated",
       ).bind(r.full_name, r.name, siteUrl(r), JSON.stringify(r.topics), JSON.stringify(r.deps), r.description, r.language, r.stars, r.forks, r.created_at, r.pushed_at ?? null, r.release_tag, r.release_at, r.license, r.commit_count, r.ci_state, r.showcase.tagline, r.showcase.featured ? 1 : 0, r.showcase.image, r.readme, JSON.stringify(r.showcase.links), ts, r.repo_id, r.stage ?? null, r.stage_updated),
-      db.prepare("DELETE FROM languages WHERE repo=?").bind(r.full_name),
-      ...(r.langs.length ? [db.prepare(`INSERT INTO languages (repo,lang,bytes,color) VALUES ${rows(r.langs.length, 4)}`).bind(...r.langs.flatMap((l) => [r.full_name, l.lang, l.bytes, l.color]))] : []),
-      ...(r.commits.length ? [db.prepare(`INSERT INTO commits_recent (repo,sha,message,author,ts,url) VALUES ${rows(r.commits.length, 6)} ON CONFLICT(sha) DO UPDATE SET repo=excluded.repo WHERE repo NOT IN (SELECT repo FROM projects)`).bind(...r.commits.flatMap((c) => [c.repo, c.sha, c.message, c.author, c.ts, c.url]))] : []),
+      // Languages: changed byte counts and colours only, then the ones the repo no longer has (was: delete all, insert all).
+      ...(r.langs.length ? [db.prepare(`INSERT INTO languages (repo,lang,bytes,color) VALUES ${rows(r.langs.length, 4)} ON CONFLICT(repo,lang) DO UPDATE SET bytes=excluded.bytes,color=excluded.color WHERE languages.bytes IS NOT excluded.bytes OR languages.color IS NOT excluded.color`).bind(...r.langs.flatMap((l) => [r.full_name, l.lang, l.bytes, l.color]))] : []),
+      db.prepare("DELETE FROM languages WHERE repo=? AND lang NOT IN (SELECT value FROM json_each(?))").bind(r.full_name, JSON.stringify(r.langs.map((l) => l.lang))),
+      // Only the commits the trim below keeps: inserting all ten and trimming half again wrote every one of them every sync.
+      ...(kept(r).length ? [db.prepare(`INSERT INTO commits_recent (repo,sha,message,author,ts,url) VALUES ${rows(kept(r).length, 6)} ON CONFLICT(sha) DO UPDATE SET repo=excluded.repo WHERE repo NOT IN (SELECT repo FROM projects)`).bind(...kept(r).flatMap((c) => [c.repo, c.sha, c.message, c.author, c.ts, c.url]))] : []),
     ]),
     // A commit taken off its branch (history rewritten, a force push) goes from the feed too: anything as new as the commits
     // GitHub just listed for that repo, but not among them, is no longer there. Older ones are past the list, so they stay.
     db.prepare("DELETE FROM commits_recent WHERE EXISTS (SELECT 1 FROM json_each(?1) j WHERE json_extract(j.value,'$.r') = commits_recent.repo AND commits_recent.ts >= json_extract(j.value,'$.t')) AND sha NOT IN (SELECT value FROM json_each(?2))")
       .bind(JSON.stringify(repos.flatMap((r) => (r.commits.length ? [{ r: r.full_name, t: listedSince(r) }] : []))), JSON.stringify(repos.flatMap((r) => r.commits.map((c) => c.sha)))),
-    db.prepare("DELETE FROM projects WHERE updated_at <> ?").bind(ts),
+    db.prepare("DELETE FROM projects WHERE repo NOT IN (SELECT value FROM json_each(?))").bind(JSON.stringify(repos.map((r) => r.full_name))),
     ...["commits_recent", "languages", "code_freq"].map((t) => db.prepare(`DELETE FROM ${t} WHERE repo NOT IN (SELECT repo FROM projects)`)),
     db.prepare("DELETE FROM commits_recent WHERE sha NOT IN (SELECT sha FROM commits_recent ORDER BY ts DESC LIMIT ?) AND sha NOT IN (SELECT sha FROM (SELECT sha, ROW_NUMBER() OVER (PARTITION BY repo ORDER BY ts DESC) AS rn FROM commits_recent) WHERE rn <= ?)").bind(COMMITS_KEPT, COMMITS_PER_REPO),
-    db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(await fingerprint(nodes)),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(await fingerprint(nodes)),
     // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
-    db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).
-    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify({ ...hubGaps(repos), files: fileProblems(repos, byName, extras, README_MAX_BYTES, NOTES_MAX_BYTES) })),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ ...hubGaps(repos), files: fileProblems(repos, byName, extras, README_MAX_BYTES, NOTES_MAX_BYTES) })),
     // Public repos whose notes say Scrapped: they have no projects row, so this is how they stay hidden when a notes call fails.
-    db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(scrapped)),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify(scrapped)),
     // Each public repo's file results with the git ids they came from (public repos only; the same data its projects row shows).
-    db.prepare("INSERT INTO meta (key,value) VALUES ('files',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(nextCache)),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('files',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify(nextCache)),
     // Truncated list = incomplete private totals: keep the previous ones.
     ...(privMore ? [] : [
-      db.prepare("DELETE FROM totals_private"),
-      ...priv.langs.map((l) => db.prepare("INSERT INTO totals_private (lang,bytes,color) VALUES (?,?,?)").bind(l.lang, l.bytes, l.color)),
+      db.prepare("DELETE FROM totals_private WHERE lang NOT IN (SELECT value FROM json_each(?))").bind(JSON.stringify(priv.langs.map((l) => l.lang))),
+      ...priv.langs.map((l) => db.prepare("INSERT INTO totals_private (lang,bytes,color) VALUES (?,?,?) ON CONFLICT(lang) DO UPDATE SET bytes=excluded.bytes,color=excluded.color WHERE totals_private.bytes IS NOT excluded.bytes OR totals_private.color IS NOT excluded.color").bind(l.lang, l.bytes, l.color)),
       // loc is owned by the daily code_frequency slot; this only refreshes counts.
-      db.prepare("INSERT INTO private_agg (id,repos,commit_count) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET repos=excluded.repos,commit_count=excluded.commit_count").bind(priv.repos, priv.commits),
+      db.prepare("INSERT INTO private_agg (id,repos,commit_count) VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET repos=excluded.repos,commit_count=excluded.commit_count WHERE private_agg.repos IS NOT excluded.repos OR private_agg.commit_count IS NOT excluded.commit_count").bind(priv.repos, priv.commits),
     ]),
   ]);
 

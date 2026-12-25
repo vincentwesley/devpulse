@@ -120,6 +120,17 @@ test("keyboard: j/k move rows, Enter opens the pane, f searches, Esc closes", as
   await expect(page.locator(".proj")).toHaveCount(0);
 });
 
+test("Firefox's Enter on a link (click detail 1) still moves focus into the pane", async ({ page }) => {
+  await open(page);
+  // Firefox sends a link opened with Enter as a click with detail 1, which looked like a mouse click before.
+  await page.locator("a.lg-name").first().evaluate((a) => {
+    a.focus();
+    a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(pane(page).getByRole("heading", { level: 3, name: "Alpha" })).toBeFocused();
+});
+
 test("pane: row click fills it, URL /p/<name>, Back closes, Forward reopens, switching keeps one entry", async ({ page }) => {
   await open(page);
   await expect(pane(page)).toBeHidden();

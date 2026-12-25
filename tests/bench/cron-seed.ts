@@ -22,10 +22,11 @@ function markdown(bytes: number, seed: number, status: boolean): string {
 const commit = (r: string, k: number) => ({ oid: `${r}-${k}`.padEnd(40, "0"), messageHeadline: `Fix the thing in ${r} (${k})`, committedDate: new Date(Date.UTC(2026, 11, 22, 12) - k * 3600e3).toISOString(), author: { name: "vincentwesley", user: { login: "vincentwesley" } } });
 const LANGS = ["TypeScript", "JavaScript", "CSS", "HTML", "Rust", "Python", "GLSL", "Shell", "Go", "Svelte"];
 
-export function cronFixture() {
+/** `publicRepos` (BENCH_PUBLIC in the CPU check): more public repos than today's 25 reuse the same sizes in turn (60 for Inbox 325). */
+export function cronFixture(publicRepos = SIZES.length) {
   const files = new Map<string, { dp: string | null; rm: string | null; nt: string | null }>();
   const nodes = [
-    ...SIZES.map(([rm, nt, dp], i) => ({ name: `public-${i}`, isPrivate: false, rm, nt, dp })),
+    ...Array.from({ length: publicRepos }, (_, i) => { const [rm, nt, dp] = SIZES[i % SIZES.length]; return { name: `public-${i}`, isPrivate: false, rm, nt, dp }; }),
     ...Array.from({ length: 20 }, (_, i) => ({ name: `private-${i}`, isPrivate: true, rm: 4000, nt: 3000, dp: false })),
   ].map(({ name, isPrivate, rm, nt, dp }, i) => {
     const text = { rm: rm ? markdown(rm, i, false) : null, nt: nt ? markdown(nt, i, true) : null, dp: dp ? JSON.stringify({ showcase: { tagline: `Project ${i}, one line`, image: `docs/img/shot-${i}.png`, site: `https://${name}.pages.dev` } }) : null };
@@ -69,5 +70,15 @@ export function cronFixture() {
     return JSON.stringify({ data: { viewer: { repositories: { pageInfo: { hasNextPage: start + PAGE < pub.length, endCursor: String(start + PAGE) }, nodes: slice } } } });
   };
   const prevRows = nodes.filter((n) => !n.isPrivate).map((n) => ({ repo: n.nameWithOwner, repo_id: n.id, deps: "[]", tagline: null, featured: 0, cover_path: null, links_json: "[]", readme_excerpt: "x", stage: "Building", stage_updated: "2026-12-20", url: n.homepageUrl }));
-  return { nodes, answer, prevRows, texts: [...files.values()].slice(0, SIZES.length) };
+  /** Repo i got one new commit (its push date, newest commits, commit count and code size move), as a session's push does. */
+  const push = (i: number) => {
+    const n = nodes[i] as (typeof nodes)[number] & { pushedAt?: string; languages?: { edges?: { size: number }[] } };
+    const h = n.defaultBranchRef.target.history;
+    h.nodes = [{ ...commit(n.name, -1), committedDate: "2026-12-23T01:30:00Z" }, ...h.nodes.slice(0, 9)];
+    h.totalCount++;
+    n.pushedAt = "2026-12-23T01:30:00Z";
+    if (n.languages?.edges?.[0]) n.languages.edges[0].size += 120;
+    cache.clear();
+  };
+  return { nodes, answer, push, prevRows, texts: [...files.values()].slice(0, SIZES.length) };
 }

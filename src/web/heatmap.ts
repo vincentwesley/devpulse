@@ -4,8 +4,9 @@ import { add, el, type Heat, type Stats } from "./api";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 type Day = Heat["days"][number];
-const fmtDay = (date: string) =>
-  new Date(date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+/** "1 Jan 2027": with its year, since a full year's map holds the same day and month twice (a year apart). */
+export const fmtDay = (date: string) =>
+  new Date(date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Last `weeks` week-columns (Sunday-aligned); everything when the data is shorter. */

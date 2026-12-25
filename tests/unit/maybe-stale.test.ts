@@ -8,7 +8,7 @@ const day = (d: number) => new Date(NOW - d * 864e5).toISOString();
 const at = (repo: string, d: number, k = 0) => ({ repo, sha: `${repo}-${d}-${k}`, message: "m", author: "a", ts: day(d), url: "" });
 const repo = (name: string, o: { commits: number[]; updated: string | null; stage?: string | null; pushed?: number }) => ({
   name, full_name: `o/${name}`, description: "d", showcase: { featured: false, tagline: null, image: null, links: [] },
-  stage: o.stage === undefined ? "Shipped" : o.stage, stage_updated: o.updated, pushed_at: day(o.pushed ?? o.commits[0] ?? 0),
+  stage: o.stage === undefined ? "Building" : o.stage, stage_updated: o.updated, pushed_at: day(o.pushed ?? o.commits[0] ?? 0),
   commits: o.commits.map((d, k) => at(`o/${name}`, d, k)),
 });
 const busy = [1, 3, 9, 20, 40]; // five commits in the last 60 days

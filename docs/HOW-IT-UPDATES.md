@@ -114,6 +114,18 @@ Rows written: `npx vitest run --config tests/bench/vitest.config.ts tests/bench/
 
 **If it ever stops:** the CPU limit is the one at risk. Cloudflare's dashboard (Workers, devpulse, Metrics) shows "Exceeded CPU" when a run is cut; the hub then keeps its last good data and `/api/health` says the job is late. The fix is splitting the full sync across two runs, not a paid plan.
 
+## Right after a deploy: five things to look at
+
+Open each within 20 minutes of the deploy (the first sync runs on the next quarter hour). Nothing here needs a login.
+
+1. **The list:** https://devpulse.vwesley.workers.dev opens with MossPDF and Editelier at the top (Lead), then DevPulse and MetaLens VGC (Strong). Clearslip is not on it.
+2. **The views:** above the list, a List / Board / Timeline switch. Board shows columns by stage; Timeline shows bars on a dated axis. Each one shows projects, not an empty box.
+3. **One project page:** open MossPDF from the list. Its page has the one-line description, the stage word, a live-site link and a picture (or a generated tile if it has none).
+4. **The hub's own check:** https://devpulse.vwesley.workers.dev/api/health shows `"ok": true`, `"jobs"` > `"github"` with `"ok": true` and `"ageMin"` under 20, `"tokenDaysLeft"` over 14, and `"repos"` > `"capped": false`. `"maybeStale"` and the other `"gaps"` lists may name projects: they are notes, not errors.
+5. **The first sync:** the header says "Updated" a few minutes ago (not hours), and no banner shows above the page (it would say the data is old, or that the GitHub token runs out soon).
+
+If one is off, tell Claude which number, and paste what `/api/health` shows (it holds no secret: counts, names of public repos and job ages only). The table below says where each problem usually comes from.
+
 ## Something looks wrong on the hub
 
 Most fixes happen in the project's own repo, not here, and show within 15 minutes of the merge (the next sync). `/api/health` is the hub's own to-do list: https://devpulse.vwesley.workers.dev/api/health (Inbox 332).

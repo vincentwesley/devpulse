@@ -1,5 +1,5 @@
 // Pure GitHub response parsers (no I/O).
-import { HIDDEN_REPOS, HIDDEN_TAGS, IDLE_DAYS, MAYBE_STALE_DAYS, MAYBE_STALE_PUSHES, STALE_STAGE_DAYS } from "../config";
+import { HIDDEN_REPOS, HIDDEN_TAGS, IDLE_DAYS, MAYBE_STALE_DAYS, MAYBE_STALE_PUSHES, QUIET_STAGES, STALE_STAGE_DAYS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
@@ -425,7 +425,7 @@ export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS, at: { now?
   const names = (f: (r: PubRepo) => boolean) => pub.filter(f).map((r) => r.name).sort().slice(0, GAP_LIST);
   const stale = (r: PubRepo) => {
     const last = lastCommitDay(r);
-    return !!(r.stage && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
+    return !!(r.stage && !QUIET_STAGES.has(r.stage) && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
   };
   // noCover: no showcase.image, so the project page has no picture (a repo fixes it with a real screenshot in .devpulse.json).
   // maybeStale: busy lately, but neither the Status block nor .devpulse.json changed in MAYBE_STALE_DAYS (dpSince = the day the
@@ -433,7 +433,7 @@ export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS, at: { now?
   const busy = (r: PubRepo) => r.commits.filter((c) => (ago(c.ts) ?? Infinity) <= MAYBE_STALE_DAYS).length >= MAYBE_STALE_PUSHES;
   const quiet = (day: string | null | undefined) => (ago(day) ?? Infinity) > MAYBE_STALE_DAYS;
   const since = at.dpSince ?? {};
-  const maybeStale = (r: PubRepo) => busy(r) && quiet(r.stage_updated) && r.full_name in since && quiet(since[r.full_name]);
+  const maybeStale = (r: PubRepo) => !QUIET_STAGES.has(r.stage ?? "") && busy(r) && quiet(r.stage_updated) && r.full_name in since && quiet(since[r.full_name]);
   const idle = (r: PubRepo) => r.stage === "Building" && (ago(r.pushed_at) ?? 0) > IDLE_DAYS;
   return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image), maybeStale: names(maybeStale), idleBuilding: names(idle) };
 }

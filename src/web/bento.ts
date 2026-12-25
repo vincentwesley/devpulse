@@ -3,14 +3,13 @@ import "./bento.css";
 import { add, el, link, show, type Heat, type Languages, type Project, type Res, type Stats, type Status } from "./api";
 import { contribTile } from "./heatmap";
 import { totalsTile } from "./hero";
-import { ciFromState, fmtPct, initialOf, relTime, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
+import { ciFromState, failing, fmtPct, initialOf, relTime, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
 import { langsTile } from "./languages";
 import { byKeyboard, focusPaneTitle, navigate, navLink } from "./nav";
 import { showAttention } from "./shell";
 import { toProjectPath } from "./urlstate";
 
 type S = "ok" | "attn" | "wip";
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
 
 /** Repos with an open incident (the incident names a site; the site names its repo). */
 export function incidentRepos(st: Status | null): Set<string> {

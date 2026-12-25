@@ -70,3 +70,27 @@ test("a quiet week and a failed load say so", async ({ page }) => {
   await page.reload();
   await expect(week(page)).toContainText(/couldn't load|try again|busy/i, { timeout: 30_000 });
 });
+
+test("across the year change (31 Dec 23:50 to 1 Jan 00:10 in Singapore, and 1 Jan 08:10): the hub and this week stay right", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // a year of days ending on 1 Jan 2027, and a commit on each side of Singapore's midnight
+  const yearDays = Array.from({ length: 366 }, (_, i) => ({ date: new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10), count: i % 4 }));
+  const late = [
+    { repo: "alpha", sha: "bbb2222", message: "Last of 2026", author: "vin", ts: "2026-12-31T15:45:00Z", url: "https://github.com/o/alpha/commit/bbb2222" },
+    { repo: "alpha", sha: "ccc3333", message: "First of 2027", author: "vin", ts: "2026-12-31T16:05:00Z", url: "https://github.com/o/alpha/commit/ccc3333" },
+  ];
+  const alpha = (projects as { name: string }[]).map((p) => (p.name === "Alpha" ? { ...p, pushedAt: "2026-12-31T16:05:00Z" } : p));
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  for (const now of ["2026-12-31T15:50:00Z", "2026-12-31T16:10:00Z", "2027-01-01T00:10:00Z"]) {
+    await open(page, "/", { heatmap: { days: yearDays }, commits: [...late, ...commits], projects: alpha }, now);
+    const last = page.locator("#tile-contrib svg.heat rect").last();
+    await last.focus();
+    await expect(page.locator("#tile-contrib .tile-readout").first()).toContainText("1 Jan 2027"); // says its year: 1 Jan 2026 is on the map too
+    await page.goto("/week");
+    await loaded(page);
+    await expect(week(page).locator(".tw").first()).toContainText("Alpha");
+    await expect(week(page).locator(".tw").first()).toContainText("new commits");
+  }
+  expect(errors).toEqual([]);
+});

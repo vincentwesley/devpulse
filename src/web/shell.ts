@@ -1,4 +1,5 @@
 import { add, el, type Project, type Res, type Stats, type Status } from "./api";
+import { failing } from "./hubutil";
 
 let onAttn: () => void = () => {};
 /** main.ts wires the verdict pill to the ledger's Failing filter (keeps this module free of DOM-heavy imports). */
@@ -8,7 +9,6 @@ export const showAttention = () => onAttn();
 
 export interface Verdict { level: "ok" | "attn" | "none"; attention: number; ok: number; names: string[]; text: string }
 
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
 
 /** Overall health from projects with CI or uptime data. Attention = CI failure, site down or an open incident. */
 export function verdict(projects: Project[], status: Status | null): Verdict {

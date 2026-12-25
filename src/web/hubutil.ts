@@ -39,7 +39,16 @@ const byTier = (a: Project, b: Project) => {
 
 export type RowState = "ok" | "attn" | "wip" | "none";
 export const STATE_TEXT: Record<RowState, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress", none: "No signal" };
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
+/** Stages of a project that is finished or put aside (its notes' `## Status` line). */
+export const QUIET_STAGES: ReadonlySet<string> = new Set(["Shipped", "Paused"]);
+/**
+ * Shipped or Paused: a red check there is noise Vin can't act on (the project is past its Done when, or put aside), so it isn't
+ * "needs attention". Its site and uptime still count, and the CI chip still shows the check as it is. (Not by last push: GitHub's
+ * pushedAt moves with any branch, Dependabot's included, so it can't tell an untouched project.)
+ */
+export const quietRepo = (p: Pick<Project, "stage">) => QUIET_STAGES.has(p.stage ?? "");
+/** A red check that needs attention: CI failed, unless the project is quiet (above). The CI chip still shows it as it is. */
+export const failing = (p: Project) => (p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR") && !quietRepo(p);
 /** Repos with an open incident (same rule as the header verdict). */
 export function openIncidentRepos(st: Status | null | undefined): Set<string> {
   const out = new Set<string>();

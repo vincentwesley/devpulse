@@ -44,3 +44,6 @@ export const STALE_STAGE_DAYS = 14;
 // /api/health `gaps.maybeStale`: a busy repo (MAYBE_STALE_PUSHES+ commits in the last MAYBE_STALE_DAYS) whose .devpulse.json and
 // Status block haven't changed in that time, so its hub text may no longer fit. `gaps.idleBuilding`: Building, no push for IDLE_DAYS.
 export const MAYBE_STALE_DAYS = 60, MAYBE_STALE_PUSHES = 5, IDLE_DAYS = 90;
+// Finished or put-aside projects (Status Shipped or Paused) stay out of staleStage and maybeStale: notes there are allowed to rest.
+// The web side keeps the same set (QUIET_STAGES in src/web/hubutil.ts).
+export const QUIET_STAGES: ReadonlySet<string> = new Set(["Shipped", "Paused"]);

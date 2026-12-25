@@ -41,3 +41,6 @@ export const HIDDEN_TAGS: readonly string[] = ["e2aa2eee"];
 // A project whose `## Status` "Updated" date is this many days older than its newest default-branch commit is listed in
 // /api/health `gaps.staleStage`: code moved on but the progress notes (and so the hub's stage) didn't.
 export const STALE_STAGE_DAYS = 14;
+// /api/health `gaps.maybeStale`: a busy repo (MAYBE_STALE_PUSHES+ commits in the last MAYBE_STALE_DAYS) whose .devpulse.json and
+// Status block haven't changed in that time, so its hub text may no longer fit. `gaps.idleBuilding`: Building, no push for IDLE_DAYS.
+export const MAYBE_STALE_DAYS = 60, MAYBE_STALE_PUSHES = 5, IDLE_DAYS = 90;

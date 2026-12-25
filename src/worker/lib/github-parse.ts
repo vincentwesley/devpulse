@@ -1,5 +1,5 @@
 // Pure GitHub response parsers (no I/O).
-import { HIDDEN_REPOS, HIDDEN_TAGS, STALE_STAGE_DAYS } from "../config";
+import { HIDDEN_REPOS, HIDDEN_TAGS, IDLE_DAYS, MAYBE_STALE_DAYS, MAYBE_STALE_PUSHES, STALE_STAGE_DAYS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
@@ -230,7 +230,8 @@ export function readmeExcerpt(md: string | null | undefined): string | null {
   // left, later lines can't change the excerpt, so the loop stops there: the cron has 10 ms of CPU for every repo's files.
   let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null, kept = 0;
   const keep = (b: string) => { const n = b.replace(STRIP, "").trim().length; if (n) kept += (kept ? 1 : 0) + n; blocks.push(b); };
-  const flush = () => { if (para.length) { if (paras < PARAS) { keep(para.join(" ")); paras++; } para = []; } };
+  // A paragraph with an unfilled template slot ("{{PROJECT}}", "Fill the {{ }} placeholders") is starter text, not the project's.
+  const flush = () => { if (para.length) { const t = para.join(" "); if (paras < PARAS && !/\{\{[^{}]*\}\}/.test(t)) { keep(t); paras++; } para = []; } };
   for (const raw of lines) {
     if ((paras >= PARAS && bullets >= BULLETS) || kept > EXCERPT) break;
     const f = /^\s*(```|~~~)/.exec(raw)?.[1];
@@ -408,7 +409,7 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity, extras: ExtraMap = ne
 }
 
 const GAP_LIST = 30;
-export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[] }
+export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[]; maybeStale: string[]; idleBuilding: string[] }
 /** Newest default-branch commit date (YYYY-MM-DD) among the commits the sync read, or null. */
 const lastCommitDay = (r: PubRepo): string | null => {
   const ts = r.commits.map((c) => c.ts).filter((t) => !Number.isNaN(Date.parse(t))).sort().pop();
@@ -419,14 +420,22 @@ const lastCommitDay = (r: PubRepo): string | null => {
  * noBlurb = no GitHub description or showcase tagline; noStage = no `## Status` block in docs/next-session.md;
  * staleStage = the block's Updated date is more than STALE_STAGE_DAYS older than the newest default-branch commit.
  */
-export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS): HubGaps {
+export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS, at: { now?: number; dpSince?: Readonly<Record<string, string>> } = {}): HubGaps {
+  const now = at.now ?? Date.now(), ago = (day: string | null | undefined) => (day && !Number.isNaN(Date.parse(day)) ? (now - Date.parse(day)) / 864e5 : null);
   const names = (f: (r: PubRepo) => boolean) => pub.filter(f).map((r) => r.name).sort().slice(0, GAP_LIST);
   const stale = (r: PubRepo) => {
     const last = lastCommitDay(r);
     return !!(r.stage && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
   };
   // noCover: no showcase.image, so the project page has no picture (a repo fixes it with a real screenshot in .devpulse.json).
-  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image) };
+  // maybeStale: busy lately, but neither the Status block nor .devpulse.json changed in MAYBE_STALE_DAYS (dpSince = the day the
+  // sync first saw the file's current version; a repo it has no day for is left out, so nothing is flagged on a guess).
+  const busy = (r: PubRepo) => r.commits.filter((c) => (ago(c.ts) ?? Infinity) <= MAYBE_STALE_DAYS).length >= MAYBE_STALE_PUSHES;
+  const quiet = (day: string | null | undefined) => (ago(day) ?? Infinity) > MAYBE_STALE_DAYS;
+  const since = at.dpSince ?? {};
+  const maybeStale = (r: PubRepo) => busy(r) && quiet(r.stage_updated) && r.full_name in since && quiet(since[r.full_name]);
+  const idle = (r: PubRepo) => r.stage === "Building" && (ago(r.pushed_at) ?? 0) > IDLE_DAYS;
+  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image), maybeStale: names(maybeStale), idleBuilding: names(idle) };
 }
 
 const FILE_LIST = 60;

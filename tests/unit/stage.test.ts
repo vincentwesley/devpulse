@@ -139,9 +139,9 @@ describe("mapRepos with stages", () => {
       node("b", { description: null, object: { text: JSON.stringify({ showcase: { tagline: "B tagline" } }) } }),
       node("c", { notesText: notes("Shipped"), object: { text: JSON.stringify({ showcase: { image: "docs/c.png" } }) } }),
     ]);
-    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
-    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"] });
-    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [], noCover: [] }); // row written before staleStage and noCover existed
+    expect(hubGaps(pub)).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"], maybeStale: [], idleBuilding: [] });
+    expect(hubGapsOf(JSON.stringify(hubGaps(pub)))).toEqual({ noBlurb: ["a"], noStage: ["b"], staleStage: [], noCover: ["a", "b"], maybeStale: [], idleBuilding: [] });
+    expect(hubGapsOf(JSON.stringify({ noBlurb: ["a"], noStage: [] }))).toEqual({ noBlurb: ["a"], noStage: [], staleStage: [], noCover: [], maybeStale: [], idleBuilding: [] }); // row written before the later lists existed
     expect(hubGapsOf("not json")).toBeNull();
     expect(hubGapsOf(null)).toBeNull();
   });
@@ -212,7 +212,7 @@ describe("sync -> D1 -> API", () => {
     const ps = await get(env, "/api/projects");
     expect(ps.map((p: any) => [p.name, p.stage, p.stageUpdated])).toEqual([["hub", "Building", "2026-12-13"], ["site", null, null]]);
     const health = await get(env, "/api/health");
-    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [], noCover: ["hub", "site"] });
+    expect(health.gaps).toEqual({ noBlurb: ["site"], noStage: ["site"], staleStage: [], noCover: ["hub", "site"], maybeStale: [], idleBuilding: [] });
 
     // Every table, every column: no private name and no line other than the stage word / date.
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[]).map((t) => t.name);

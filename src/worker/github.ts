@@ -100,6 +100,19 @@ export type FilesCache = Record<string, CachedRepo>;
 const PARTS: readonly PartKey[] = ["dp", "rm", "nt"];
 const PARSE: { [K in PartKey]: (t: string | null | undefined) => FileParts[K] } = { dp: dpPart, rm: rmPart, nt: ntPart };
 
+/** meta 'dp_since': public repo -> [git id of its .devpulse.json or null when it has none, YYYY-MM-DD first seen]. */
+export type DpSince = Record<string, [string | null, string]>;
+export function readDpSince(value: string | null | undefined): DpSince {
+  try {
+    const j = JSON.parse(value ?? "{}") as unknown;
+    if (!j || typeof j !== "object" || Array.isArray(j)) return {};
+    return Object.fromEntries(Object.entries(j).filter(([, v]) => Array.isArray(v) && v.length === 2 && (v[0] === null || typeof v[0] === "string") && typeof v[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v[1]))) as DpSince;
+  } catch { return {}; }
+}
+/** Keeps a repo's day while its file's id stays the same; a new id (or a new repo) starts today. Repos no longer listed drop out. */
+export const nextDpSince = (prev: DpSince, now: readonly (readonly [string, string | null])[], today: string): DpSince =>
+  Object.fromEntries(now.map(([full, id]) => [full, prev[full] && prev[full][0] === id ? prev[full] : [id, today]]));
+
 /** The stored cache, or {} when missing or unreadable (then every file is read). Entries from another parse version are dropped. */
 export function readFilesCache(value: string | null | undefined): FilesCache {
   try {
@@ -207,10 +220,11 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   const nodes = [...pubNodes, ...privConn.nodes.filter((n): n is GqlRepo => !!n && n.isPrivate)]
     .sort((a, b) => (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
   // Wipe guard input and each project's stored file data (the fallback), plus the files cache, in one batch.
-  const [prevRes, cacheRes] = (await db.batch([
+  const [prevRes, cacheRes, sinceRes] = (await db.batch([
     db.prepare("SELECT repo, repo_id, deps, tagline, featured, cover_path, links_json, readme_excerpt, stage, stage_updated, url FROM projects"),
     db.prepare("SELECT value FROM meta WHERE key='files'"),
-  ])) as [D1Result<{ repo: string; repo_id: string | null } & StoredExtra>, D1Result<{ value: string }>];
+    db.prepare("SELECT value FROM meta WHERE key='dp_since'"),
+  ])) as [D1Result<{ repo: string; repo_id: string | null } & StoredExtra>, D1Result<{ value: string }>, D1Result<{ value: string }>];
   const prev = prevRes.results;
 
   // (2) each public repo's files (.devpulse.json, README, progress notes), in their own call. A failure here never fails the sync:
@@ -254,6 +268,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (more) console.warn(`public repo list truncated at ${pubNodes.length} repos`);
   if (privMore) console.warn(`private repo list truncated at ${PRIV_REPOS} repos, keeping previous private aggregates`);
   const ts = now.toISOString();
+  // The day the sync first saw each public repo's current .devpulse.json (or that it has none), for /api/health `maybeStale`.
+  const dpSince = nextDpSince(readDpSince(sinceRes.results[0]?.value), repos.map((r) => [r.full_name, byName.get(r.full_name)?.object?.oid ?? null] as const), ts.slice(0, 10));
 
   // Wipe guard: an empty or less-than-half answer while rows exist is a bad response, never a mass delete. It counts the public
   // repos GitHub answered with, before the hub's own hiding (Scrapped notes, archived, devpulse-ignore, HIDDEN_REPOS): those
@@ -304,7 +320,8 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
     db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).
-    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ ...hubGaps(repos), files: fileProblems(repos, byName, extras, README_MAX_BYTES, NOTES_MAX_BYTES) })),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('gaps',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ ...hubGaps(repos, undefined, { now: now.getTime(), dpSince: Object.fromEntries(Object.entries(dpSince).map(([k, v]) => [k, v[1]])) }), files: fileProblems(repos, byName, extras, README_MAX_BYTES, NOTES_MAX_BYTES) })),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('dp_since',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify(dpSince)),
     // Public repos whose notes say Scrapped: they have no projects row, so this is how they stay hidden when a notes call fails.
     db.prepare("INSERT INTO meta (key,value) VALUES ('scrapped',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify(scrapped)),
     // Each public repo's file results with the git ids they came from (public repos only; the same data its projects row shows).

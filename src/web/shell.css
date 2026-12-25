@@ -126,3 +126,12 @@ main > section[hidden] { display: none; }
   body:has(#detail-pane:not([hidden])) .master { display: block; }
   body:has(#detail-pane:not([hidden])) #detail-pane { display: block !important; position: static; max-height: none; overflow: visible; padding: 0; box-shadow: none; background: none; }
 }
+
+/* JavaScript off: no endless placeholders; the project list the Worker writes into <noscript> stands in (index.html, routes/page.ts). */
+.no-js [aria-busy="true"] { display: none; }
+.nojs-note { margin: var(--s3) 0; color: var(--fg-muted); }
+.nojs-list { list-style: none; margin: 0; padding: 0; }
+.nojs-list li { padding: var(--s3) 0; border-bottom: var(--rule); }
+.nojs-list a { font-weight: 600; }
+.nojs-stage { margin-left: var(--s2); font: 400 var(--fs-micro)/1.2 var(--font-label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); }
+.nojs-list p { margin: var(--s2) 0 0; overflow-wrap: anywhere; }

@@ -14,6 +14,8 @@ import { renderUptime } from "./status";
 import { settle, updatedAgo } from "./ui";
 import { WEEK_PATH } from "./urlstate";
 
+document.documentElement.classList.remove("no-js"); // logo-init.js does this before paint; this covers a failed load of that file
+
 const root = document.documentElement;
 const btn = document.querySelector<HTMLButtonElement>("#theme")!;
 

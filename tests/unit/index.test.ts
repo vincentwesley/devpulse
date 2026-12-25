@@ -14,10 +14,10 @@ describe("worker entry routing", () => {
   const route = async (path: string) => (await worker.fetch!(new Request(`https://hub.test${path}`) as any, env)).text();
 
   it("sends the hub's own routes to the Worker", async () => {
-    for (const p of ["/api/health", "/api/unknown", "/badge/x.svg", "/card/x.svg", "/img/x", "/p/x", "/week", "/feed.xml"]) expect(await route(p), p).toBe("worker");
+    for (const p of ["/", "/api/health", "/api/unknown", "/badge/x.svg", "/card/x.svg", "/img/x", "/p/x", "/week", "/feed.xml"]) expect(await route(p), p).toBe("worker");
   });
   it("sends everything else to the static assets", async () => {
-    for (const p of ["/", "/index.html", "/assets/index.js", "/sw.js", "/apix", "/api", "/p", "/weekly", "/feed.xml.bak", "/badge"]) expect(await route(p), p).toBe("assets");
+    for (const p of ["/index.html", "/assets/index.js", "/sw.js", "/apix", "/api", "/p", "/weekly", "/feed.xml.bak", "/badge"]) expect(await route(p), p).toBe("assets");
   });
   it("hands the cron run to waitUntil", async () => {
     const waitUntil = vi.fn();

@@ -16,7 +16,7 @@ export const TIERS: Readonly<Record<string, TierEntry>> = {
   mosspdf: { tier: 1, series: "Local-First Tools" }, editelier: { tier: 1, series: "Local-First Tools" },
   // 2 Strong
   devpulse: { tier: 2, series: "Dev Workflow" }, metalensvgc: { tier: 2, series: "MetaLens" },
-  clearslip: { tier: 2, series: "Browser Extensions" },
+  // (Clearslip left on 25 Dec: it goes private, Vin Steps 59. Its line comes back if it's made public again.)
   // 3 Middle (Glass Compiler's repo also holds Glass Kernel, Glass Wasm, Small C, Glass Console and the language tools)
   "glass-compiler": { tier: 3, order: 1, series: "How It Works" }, "bus-board": { tier: 3, order: 2, series: "Singapore" },
   "little-sql": { tier: 3, series: "Proven by Tests" }, "llm-microscope": { tier: 3, series: "AI in the Browser" },

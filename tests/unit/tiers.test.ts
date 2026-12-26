@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sortFilter } from "../../src/web/hubutil";
-import { TIERS, tierOf, tierRank } from "../../src/web/tiers";
+import { isHighlight, TIERS, tierOf, tierRank } from "../../src/web/tiers";
 import { HIDDEN_TAGS } from "../../src/worker/config";
 import { isHidden, nameTag } from "../../src/worker/lib/github-parse";
 import type { Project } from "../../src/web/api";
@@ -65,5 +65,17 @@ describe("showcase tiers", () => {
     const c = (n: string, i: number) => ({ repo: `vincentwesley/${n}`, sha: `${n}${i}`, message: "x", ts: `2026-12-2${i}T00:00:00Z`, url: "https://github.com/x", author: "v" });
     const cs = [c("black-hole", 1), c("earth-through-time", 2), c("mosspdf", 3), c("mosspdf", 4)];
     expect(feedSeries(feedItems(cs as never, ["black-hole", "earth-through-time", "mosspdf", "editelier"].map((n) => P(n))))).toEqual([["Cosmos", new Set(["earth-through-time", "black-hole"])]]);
+  });
+  it("Highlights are the Lead and Strong projects only, by repo or name in any case", () => {
+    expect(isHighlight("mosspdf")).toBe(true);
+    expect(isHighlight("vincentwesley/DevPulse")).toBe(true);
+    expect(isHighlight("little-sql")).toBe(false); // Middle
+    expect(isHighlight("lenia-atlas")).toBe(false); // Back
+    expect(isHighlight("unlisted")).toBe(false);
+    expect(isHighlight("constructor")).toBe(false);
+    expect(isHighlight(null)).toBe(false);
+    const hl = Object.keys(TIERS).filter((k) => isHighlight(k));
+    expect(hl.length).toBeGreaterThan(0);
+    expect(hl.every((k) => TIERS[k].tier <= 2)).toBe(true);
   });
 });

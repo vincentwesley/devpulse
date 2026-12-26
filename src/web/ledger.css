@@ -60,6 +60,7 @@ body[data-view="project"] #pp { min-height: 100vh; min-height: 100svh; align-con
 .lg-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
 .lg-chip, .lg-clear { min-height: 44px; padding: 0 var(--s3); box-sizing: border-box; font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg); background: transparent; border: var(--rule-strong); border-radius: 0; cursor: pointer; }
 .lg-chip[aria-pressed="true"] { background: var(--select); border-color: var(--wip); }
+.lg-chips .lg-hl { margin-right: var(--s2); } /* beside All, set a little apart: it narrows the list on top of the status chips */
 .lg-clear { border-color: transparent; color: var(--accent); text-decoration: underline; }
 .lg-topic { border-color: var(--wip); }
 .lg-n { color: var(--fg-muted); }

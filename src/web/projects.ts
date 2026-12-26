@@ -7,6 +7,7 @@ import { byKeyboard, focusPaneTitle, navigate, openDetail } from "./nav";
 import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
+import { isHighlight } from "./tiers";
 import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
 import { board, groupBySeries, groupByStage, groupHead, LAYOUTS, timeline, type Layout } from "./views";
 
@@ -157,6 +158,11 @@ function build(ps: Project[]) {
   add(sw, icon("search", 16), search);
 
   const chips = el("div", "", "lg-chips", { role: "group", "aria-label": "Show" });
+  // Highlights: only the Lead and Strong projects (tiers.ts). A toggle on top of the status chips, beside All; kept in the URL as ?highlights=1
+  const hl = el("button", "", "lg-chip lg-hl", { type: "button", "aria-pressed": "false" });
+  const hlN = el("span", "", "lg-n");
+  add(hl, "Highlights", " ", hlN);
+  hl.addEventListener("click", () => { view.hl = !view.hl; paint(); });
   const CHIPS: [StatusFilter, string][] = [["all", "All"], ["live", "Live"], ["failing", "Failing"], ["wip", "WIP"]];
   const chipEls = new Map<StatusFilter, { b: HTMLButtonElement; n: HTMLElement }>();
   for (const [k, label] of CHIPS) {
@@ -166,6 +172,7 @@ function build(ps: Project[]) {
     b.addEventListener("click", () => { view.status = k; paint(); });
     chipEls.set(k, { b, n });
     add(chips, b);
+    if (k === "all") add(chips, hl);
   }
 
   const lsel = el("select", "", "lg-lang", { "aria-label": "Language", name: "lang" });
@@ -252,7 +259,7 @@ function build(ps: Project[]) {
     viewEls.get(k)?.focus({ preventScroll: true });
   };
 
-  const active = () => Boolean(onlyNew || view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
+  const active = () => Boolean(onlyNew || view.hl || view.q || view.lang || view.topic || view.status !== "all" || view.sort !== "showcase");
   const visit = thisVisit();
   const syncLangs = () => {
     const langs = [...new Set(cur.ps.map((p) => p.language).filter(Boolean) as string[])].sort();
@@ -265,7 +272,8 @@ function build(ps: Project[]) {
     const bad = openIncidentRepos(status);
     const ch: Since | null = changesSince(all, visit?.base ?? null);
     if (!ch?.names.size) onlyNew = false;
-    const pool = onlyNew && ch ? all.filter((p) => ch.names.has(p.name)) : all;
+    const fresh = onlyNew && ch ? all.filter((p) => ch.names.has(p.name)) : all;
+    const pool = view.hl ? fresh.filter((p) => isHighlight(p.repo || p.name)) : fresh;
     const sorted = sortFilter(pool, view.sort, view.lang, view.status, view.q, view.topic, bad);
     const bySeries = view.group === "series", groups = bySeries ? groupBySeries(sorted) : [];
     const list = bySeries ? groups.flatMap((g) => g.items) : sorted;
@@ -319,6 +327,8 @@ function build(ps: Project[]) {
       b.setAttribute("aria-pressed", String(view.status === k));
       n.textContent = String(sortFilter(pool, "showcase", view.lang, k, view.q, view.topic, bad).length);
     }
+    hl.setAttribute("aria-pressed", String(view.hl));
+    hlN.textContent = String(sortFilter(fresh.filter((p) => isHighlight(p.repo || p.name)), "showcase", view.lang, view.status, view.q, view.topic, bad).length);
     topicBtn.hidden = !view.topic;
     topicBtn.textContent = `Topic: ${view.topic} ✕`;
     topicBtn.setAttribute("aria-label", `Clear topic filter ${view.topic}`);

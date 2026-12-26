@@ -42,3 +42,6 @@ export const tierRank = (repoOrName: string | null | undefined): [number, number
 };
 /** The tracker's series for "owner/name" or "name"; "" when it has none. */
 export const seriesOf = (repoOrName: string | null | undefined): string => tierOf(repoOrName)?.series ?? "";
+/** The hub's "Highlights" button: Lead and Strong (tiers 1 and 2). Only this yes/no reaches the page; the tier names
+ *  stay out of the hub on purpose, so no visitor reads which projects Vin rates lower (Vin, via the manager, 26 Dec). */
+export const isHighlight = (repoOrName: string | null | undefined): boolean => (tierOf(repoOrName)?.tier ?? 5) <= 2;

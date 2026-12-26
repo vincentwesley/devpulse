@@ -1,8 +1,8 @@
 import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
-import { commitsFor, openIncidentRepos, siteFor } from "./hubutil";
-import { closeDetail, navigate, navLink, setRouteHandler, takePaneOpener, wide } from "./nav";
-import { markSelected, showTopic, toggleTopic, topicNow } from "./projects";
-import { parseProjectPath, parseUrl, toProjectPath } from "./urlstate";
+import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
+import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
+import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
+import { isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
 
 const TITLE = "DevPulse";
 const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activity.";
@@ -28,6 +28,13 @@ const needDetail = () => {
   return D;
 };
 
+let W: typeof import("./week") | undefined;
+let loadingW = false;
+const needWeek = () => {
+  if (!W && !loadingW) { loadingW = true; import("./week").then((m) => { W = m; renderRoute(); }, () => { loadingW = false; }); }
+  return W;
+};
+
 const pp = () => document.getElementById("pp")!;
 const pane = () => document.getElementById("detail-pane")!;
 const live = el("p", "", "sc-live", { role: "status", "aria-live": "polite" });
@@ -44,8 +51,31 @@ export function setStatus(res: Res<Status>) {
   renderRoute();
 }
 
+/** Previous / Next project links, so a visitor can flip through the projects without going back to the list. */
+function stepNav(name: string): HTMLElement | null {
+  const { prev, next } = neighbours(name, listOrder(), ps);
+  if (!prev && !next) return null;
+  const nav = el("nav", "", "pp-step", { "aria-label": "Other projects" });
+  const link = (to: string, dir: "prev" | "next") => {
+    const word = dir === "prev" ? "Previous project" : "Next project";
+    const a = el("a", "", `pp-step__a pp-step__a--${dir}`, { href: toProjectPath(to), rel: dir });
+    const lab = el("span", "", "micro"), arrow = el("span", dir === "prev" ? "← " : " →", "", { "aria-hidden": "true" });
+    if (dir === "prev") add(lab, arrow, word); else add(lab, word, arrow);
+    add(a, lab, el("span", to, "pp-step__n")); // its name reads "Next project Gamma": the visible words, in order
+    a.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (wide() && paneName !== null) { openDetail(to); focusPaneTitle(); } // the pane: swap in place, focus its title
+      else navigate(toProjectPath(to)); // the page: a new entry, Back returns; the page focuses its own heading
+    });
+    return a;
+  };
+  add(nav, prev ? link(prev, "prev") : el("span"), next ? link(next, "next") : el("span"));
+  return nav;
+}
+
 /** What the detail shows, so a background refresh only redraws when it changed. */
-const keyOf = (p: Project) => JSON.stringify([p, siteFor(p, status), openIncidentRepos(status).has(p.repo), commitsFor(p, commits).slice(0, 8).map((c) => c.sha)]);
+const keyOf = (p: Project) => JSON.stringify([p, siteFor(p, status), openIncidentRepos(status).has(p.repo), commitsFor(p, commits).slice(0, 8).map((c) => c.sha), neighbours(p.name, listOrder(), ps)]);
 
 const detailOpts = (lvl: 1 | 3) => ({
   lvl, commits, status, topic: topicNow,
@@ -63,7 +93,10 @@ function pageEl(p: Project, d: NonNullable<typeof D>) {
   const root = el("div", "", "pp");
   // A second way back at the end, so a long page on a phone doesn't need a scroll to the top.
   const end = navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end");
-  add(root, back(), d.buildDetail(p, detailOpts(1)), end);
+  add(root, back(), d.buildDetail(p, detailOpts(1)));
+  const step = stepNav(p.name);
+  if (step) add(root, step);
+  add(root, end);
   return root;
 }
 
@@ -146,6 +179,8 @@ function paintPane(name: string, p: Project | undefined) {
   paneKey = key;
   box.removeAttribute("aria-busy");
   box.replaceChildren(D!.buildDetail(p, detailOpts(3)));
+  const step = stepNav(p.name);
+  if (step) add(box.firstElementChild ?? box, step);
   box.hidden = false;
   if (!fresh) return;
   box.scrollTop = 0;
@@ -185,10 +220,39 @@ function paintPage(name: string, p: Project | undefined) {
   root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
 }
 
+/** /week: the same full page on every width. `shown` holds the path, which no project name can be. */
+function paintWeek() {
+  const root = pp();
+  document.body.dataset.view = "project";
+  root.hidden = false;
+  if (projState === "loading" || !needWeek()) {
+    root.setAttribute("aria-busy", "true");
+    if (shown !== "") { const k = el("div", "", "skel body", { "aria-hidden": "true" }); add(k, el("i"), el("i"), el("i")); root.replaceChildren(back(), k); }
+    shown = "";
+    return;
+  }
+  const w = W!.weekOf(ps, commits, status, Date.now());
+  const key = JSON.stringify([projState, w.from.slice(0, 10), w.rows, w.quiet]), fresh = shown !== WEEK_PATH;
+  if (!fresh && (key === pageKey || (root.contains(document.activeElement) && !document.activeElement!.matches("h1")))) return;
+  const hadFocus = root.contains(document.activeElement);
+  root.removeAttribute("aria-busy");
+  shown = WEEK_PATH;
+  pageKey = key;
+  const page = el("div", "", "pp");
+  add(page, back(), W!.weekEl(w, projState, projBusy), navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end"));
+  root.replaceChildren(page);
+  if (fresh || hadFocus) root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  if (!fresh) return;
+  head(`This week · ${TITLE}`, "What changed across the projects in the last seven days.");
+  live.textContent = "This week";
+  scrollTo(0, 0);
+}
+
 /** List (with the pane when /p/<name> on desktop) or the project page, from the current path. */
 export function renderRoute() {
   const legacy = parseUrl("", location.hash).p; // old #p/<name> links
   if (legacy && parseProjectPath(location.pathname) === null) history.replaceState(history.state, "", toProjectPath(legacy));
+  if (isWeekPath(location.pathname)) { closePane(); return paintWeek(); }
   const name = parseProjectPath(location.pathname);
   const p = name === null ? undefined : ps.find((x) => x.name === name);
   if (name !== null && wide() && (projState === "loading" || p)) {

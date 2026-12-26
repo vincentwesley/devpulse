@@ -55,6 +55,36 @@ export function freqChart(p: Project) {
   return wrap;
 }
 
+/**
+ * Share this project's page: the phone's share sheet where there is one (touch screens), else copy the link.
+ * The button says what happened for 2 s; a polite live region says it for screen readers. Same-origin link only.
+ */
+export function shareButton(p: Project): [HTMLButtonElement, HTMLElement] {
+  const b = el("button", "Share", "hs-btn hub-btn hub-btn--alt dt-share", { type: "button", "aria-label": `Share a link to ${p.name}` });
+  const note = el("span", "", "sr-only", { role: "status", "aria-live": "polite" });
+  let t = 0;
+  const say = (m: string) => {
+    b.textContent = m;
+    note.textContent = m;
+    clearTimeout(t);
+    t = window.setTimeout(() => { b.textContent = "Share"; note.textContent = ""; }, 2000);
+  };
+  b.addEventListener("click", async () => {
+    const url = `${location.origin}/p/${encodeURIComponent(p.name)}`;
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: `${p.name} · DevPulse`, url }); } catch { /* closed the sheet: nothing to say */ }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      say("Link copied");
+    } catch {
+      say("Couldn't copy");
+    }
+  });
+  return [b, note];
+}
+
 export function copyRow(label: string, text: string) {
   const row = el("div", "", "hub-copy");
   const note = el("span", "", "muted hub-note", { role: "status", "aria-live": "polite" });
@@ -145,7 +175,9 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   add(head, el(`h${o.lvl}` as "h1", p.name, "dt-title", { tabindex: "-1" }));
   if (p.tagline) add(head, el("p", p.tagline, "dt-tag"));
   if (p.description && p.description !== p.tagline) add(head, el("p", p.description, "hub-desc"));
-  add(head, pills(p), ...uptimeBlock(p, o.status), actions(p, false));
+  const acts = actions(p, false);
+  add(acts, ...shareButton(p));
+  add(head, pills(p), ...uptimeBlock(p, o.status), acts);
   add(root, head);
 
   // Health summary for screen readers; the dot in the ledger carries the same words.
@@ -182,12 +214,17 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
   if (p.readme) {
     const box = el("div", "", "pp-read");
     let ul: HTMLElement | null = null;
-    for (const b of readmeBlocks(p.readme, page ? 60 : 12)) {
+    const blocks = readmeBlocks(p.readme, page ? 60 : 12);
+    // The summary above may be the README's own first paragraph (no tagline or GitHub description): don't say it twice.
+    const first = blocks.findIndex((b) => b.kind === "p" && b.text === p.description);
+    if (first >= 0) blocks.splice(first, 1);
+    for (const b of blocks) {
       if (b.kind === "li") { if (!ul) add(box, (ul = el("ul"))); add(ul, el("li", b.text)); } // textContent only
       else { ul = null; add(box, el("p", b.text)); }
     }
     const kids: Node[] = [box];
-    if (box.textContent!.length > 280 || box.children.length > 4) {
+    if (!blocks.length) kids.length = 0;
+    else if (box.textContent!.length > 280 || box.children.length > 4) {
       box.id = `readme-${page ? "page" : "pane"}`;
       box.dataset.clamped = "";
       const more = el("button", "Read more", "hs-btn hub-btn pp-more", { type: "button", "aria-expanded": "false", "aria-controls": box.id });
@@ -198,7 +235,7 @@ export function buildDetail(p: Project, o: DetailOpts): HTMLElement {
       });
       kids.push(more);
     }
-    add(root, sec("README", ...kids));
+    if (kids.length) add(root, sec("README", ...kids));
   }
 
   if (p.languages?.length) {

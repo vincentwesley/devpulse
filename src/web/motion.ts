@@ -2,7 +2,7 @@ import { animate, inView, stagger } from "motion";
 
 // Enhancement only: content is visible by default; every animation is skipped under reduced motion.
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const SEL = ".proj, .stats > div";
+const SEL = ".proj"; // ledger rows (the old stat cards went with the bento redesign)
 let hoverBound = false;
 
 function scan(root: HTMLElement) {

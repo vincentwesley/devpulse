@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" class="no-js">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -38,6 +38,7 @@
       <span id="verdict" class="verdict" role="status"><span class="dp-glyph" aria-hidden="true"></span><span class="verdict__t">Checking&hellip;</span></span>
       <span id="updated" class="meta top__upd"></span>
       <div class="top__tools">
+        <a id="week" class="iconbtn" href="/week" data-vp="/week">This week</a>
         <button id="kbd" class="iconbtn" type="button"><span class="sr-only">Command palette </span><span class="kbd__k">/ &middot; &#8984;K</span></button>
         <button id="theme" class="iconbtn" type="button" aria-pressed="false" aria-label="Light mode"></button>
       </div>
@@ -56,11 +57,12 @@
       <div id="tile-langs" class="tile" aria-busy="true"><h2 class="tile__t micro">Languages</h2><div class="skel body" aria-hidden="true"><i></i><i></i><i></i></div></div>
     </section>
     <section id="projects" aria-labelledby="h-projects">
-      <div class="sec-head"><h2 id="h-projects">Projects</h2></div>
+      <div class="sec-head"><h2 id="h-projects">Projects</h2><a id="week-m" href="/week" data-vp="/week">What changed this week</a></div>
       <div class="master">
         <div id="ledger" aria-busy="true"><div class="skel body" aria-hidden="true"><i></i><i></i><i></i></div></div>
         <aside id="detail-pane" aria-label="Project detail" hidden></aside>
       </div>
+      <noscript><p class="nojs-note">The live hub needs JavaScript. Every project is on <a href="https://github.com/vincentwesley">GitHub</a>.</p><!--nojs-projects--></noscript>
     </section>
     <div class="split">
       <section id="activity" aria-labelledby="h-activity" aria-busy="true">
@@ -154,11 +156,13 @@
         <p><span>Copyright 2026 Vin's Atelier.</span> <span>Designed and built by Vin.</span></p>
         <p>Logo by <a href="https://www.instagram.com/portus_workstation/" target="_blank" rel="noopener noreferrer">@portus_workstation</a>
           / <a href="https://www.instagram.com/wason25_pz/" target="_blank" rel="noopener noreferrer">@wason25_pz</a></p>
-        <p class="logo-label" id="logo-size-h">Logo</p>
-        <div class="logo-pick" role="radiogroup" aria-labelledby="logo-size-h">
-          <label><input type="radio" name="logo-form" value="short" data-logo-form /><span>Short</span></label>
-          <label><input type="radio" name="logo-form" value="middle" checked data-logo-form /><span>Middle</span></label>
-          <label><input type="radio" name="logo-form" value="long" data-logo-form /><span>Long</span></label>
+        <div class="logo-size">
+          <p class="logo-label" id="logo-size-h">Logo size</p>
+          <div class="logo-pick" role="radiogroup" aria-labelledby="logo-size-h">
+            <label><input type="radio" name="logo-form" value="short" data-logo-form /><span>Short</span></label>
+            <label><input type="radio" name="logo-form" value="middle" checked data-logo-form /><span>Middle</span></label>
+            <label><input type="radio" name="logo-form" value="long" data-logo-form /><span>Long</span></label>
+          </div>
         </div>
       </div>
     </section>

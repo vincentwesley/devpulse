@@ -9,6 +9,10 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const PLACEHOLDER = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 21" width="40" height="21"><rect width="40" height="21" fill="#8a8f87"/></svg>';
 const notFound = () => svg(PLACEHOLDER, 404, 0);
 
+/** Whether a cover kept at the edge may still be served: the project is on the hub under this exact name and has a cover. */
+export const stillShown = async (env: Env, pathname: string): Promise<boolean> =>
+  !!(await env.DB.prepare("SELECT 1 AS x FROM projects WHERE name = ? AND cover_path IS NOT NULL").bind(pathname.slice(5)).first());
+
 /** GET /img/:name -> the cover image a public project declared in .devpulse.json. Origin is built from GITHUB_OWNER + the stored repo, never from the request. */
 export async function route(req: Request, env: Env, pathname: string): Promise<Response | null> {
   if ((req.method !== "GET" && req.method !== "HEAD") || !pathname.startsWith("/img/")) return null;

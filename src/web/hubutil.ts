@@ -1,6 +1,8 @@
 import type { Commit, Project, Status } from "./api";
+import { tierRank } from "./tiers";
 
-export type Sort = "active" | "stars" | "name" | "status" | "lang" | "ci" | "uptime";
+/** showcase = the default: the tracker's showcase tier, then featured, then last push. active = last push only. */
+export type Sort = "showcase" | "active" | "stars" | "name" | "status" | "lang" | "ci" | "uptime";
 /** Ledger filter chips. live = healthy, failing = needs attention, wip = in progress or no signal. */
 export type StatusFilter = "all" | "live" | "failing" | "wip";
 
@@ -30,10 +32,23 @@ export function ciFromState(s: string | null): { cls: string; label: string } | 
 
 const pushed = (p: Project) => (p.pushedAt ? Date.parse(p.pushedAt) || 0 : 0);
 const feat = (p: Project) => (p.featured ? 1 : 0);
+const byTier = (a: Project, b: Project) => {
+  const [ta, oa] = tierRank(a.repo), [tb, ob] = tierRank(b.repo);
+  return ta - tb || (oa < ob ? -1 : oa > ob ? 1 : 0);
+};
 
 export type RowState = "ok" | "attn" | "wip" | "none";
 export const STATE_TEXT: Record<RowState, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress", none: "No signal" };
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
+/** Stages of a project that is finished or put aside (its notes' `## Status` line). */
+export const QUIET_STAGES: ReadonlySet<string> = new Set(["Shipped", "Paused"]);
+/**
+ * Shipped or Paused: a red check there is noise Vin can't act on (the project is past its Done when, or put aside), so it isn't
+ * "needs attention". Its site and uptime still count, and the CI chip still shows the check as it is. (Not by last push: GitHub's
+ * pushedAt moves with any branch, Dependabot's included, so it can't tell an untouched project.)
+ */
+export const quietRepo = (p: Pick<Project, "stage">) => QUIET_STAGES.has(p.stage ?? "");
+/** A red check that needs attention: CI failed, unless the project is quiet (above). The CI chip still shows it as it is. */
+export const failing = (p: Project) => (p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR") && !quietRepo(p);
 /** Repos with an open incident (same rule as the header verdict). */
 export function openIncidentRepos(st: Status | null | undefined): Set<string> {
   const out = new Set<string>();
@@ -55,7 +70,8 @@ const ciRank = (p: Project) => (failing(p) ? 0 : ciOf(p)?.cls === "success" ? 3 
 const sRank: Record<RowState, number> = { attn: 0, wip: 1, none: 2, ok: 3 };
 const lowFirst = (a: number | null | undefined, b: number | null | undefined) => (a ?? Infinity) - (b ?? Infinity) || 0; // unknown last
 const cmp: Record<Sort, (a: Project, b: Project, bad: Set<string>) => number> = {
-  active: (a, b) => feat(b) - feat(a) || pushed(b) - pushed(a), // featured first under the default sort
+  showcase: (a, b) => byTier(a, b) || feat(b) - feat(a) || pushed(b) - pushed(a), // the default: tier, tier order, featured, newest push
+  active: (a, b) => pushed(b) - pushed(a),
   stars: (a, b) => b.stars - a.stars,
   name: (a, b) => a.name.localeCompare(b.name),
   status: (a, b, bad) => sRank[rowState(a, bad)] - sRank[rowState(b, bad)],
@@ -65,7 +81,7 @@ const cmp: Record<Sort, (a: Project, b: Project, bad: Set<string>) => number> = 
 };
 export function sortFilter(ps: Project[], sort: Sort, lang: string, status: StatusFilter, q = "", topic = "", bad: Set<string> = new Set()): Project[] {
   const needle = q.trim().toLowerCase();
-  const hay = (p: Project) => [p.name, p.tagline, p.description, p.language, ...(p.topics ?? [])].join(" ").toLowerCase();
+  const hay = (p: Project) => [p.name, p.tagline, p.description, p.language, p.stage, ...(p.topics ?? [])].join(" ").toLowerCase();
   const inState = (p: Project) => {
     const s = rowState(p, bad);
     return status === "all" || (status === "live" ? s === "ok" : status === "failing" ? s === "attn" : s === "wip" || s === "none");
@@ -75,6 +91,30 @@ export function sortFilter(ps: Project[], sort: Sort, lang: string, status: Stat
     .filter((p) => !topic || (p.topics ?? []).includes(topic))
     .filter((p) => !needle || hay(p).includes(needle))
     .sort((a, b) => cmp[sort](a, b, bad) || a.name.localeCompare(b.name));
+}
+
+/** The projects before and after `name`: in the order the list shows them (its filters, sort and view), or the
+ *  showcase order of all projects when the list is filtered past it or not drawn yet. No wrap-around. */
+export function neighbours(name: string, shown: string[] | null, all: Project[]): { prev: string | null; next: string | null } {
+  const names = shown?.includes(name) ? shown : sortFilter(all, "showcase", "", "all").map((p) => p.name);
+  const i = names.indexOf(name);
+  return i < 0 ? { prev: null, next: null } : { prev: names[i - 1] ?? null, next: names[i + 1] ?? null };
+}
+
+/** Pieces of `text` split around each case-insensitive match of `q` (trimmed): [text, isMatch][]. */
+export function matchParts(text: string, q: string): [string, boolean][] {
+  const needle = q.trim().toLowerCase();
+  if (!needle) return [[text, false]];
+  const out: [string, boolean][] = [], low = text.toLowerCase();
+  if (low.length !== text.length) return [[text, false]]; // a letter that changes length when lowered (İ): no highlight rather than a wrong one
+  let i = 0;
+  for (let j = low.indexOf(needle); j >= 0 && needle; j = low.indexOf(needle, i)) {
+    if (j > i) out.push([text.slice(i, j), false]);
+    out.push([text.slice(j, j + needle.length), true]);
+    i = j + needle.length;
+  }
+  if (i < text.length || !out.length) out.push([text.slice(i), false]);
+  return out;
 }
 
 /** The live-site status entry for a project (null without a site or without data). */

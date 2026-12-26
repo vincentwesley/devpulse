@@ -1,5 +1,5 @@
 import { add, el, type Project, type Res, type Stats, type Status } from "./api";
-import { relTime } from "./hubutil";
+import { failing } from "./hubutil";
 
 let onAttn: () => void = () => {};
 /** main.ts wires the verdict pill to the ledger's Failing filter (keeps this module free of DOM-heavy imports). */
@@ -9,7 +9,6 @@ export const showAttention = () => onAttn();
 
 export interface Verdict { level: "ok" | "attn" | "none"; attention: number; ok: number; names: string[]; text: string }
 
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
 
 /** Overall health from projects with CI or uptime data. Attention = CI failure, site down or an open incident. */
 export function verdict(projects: Project[], status: Status | null): Verdict {
@@ -26,10 +25,39 @@ export function verdict(projects: Project[], status: Status | null): Verdict {
   return n ? { level: "attn", attention: n, ok, names, text: `${n} need${n === 1 ? "s" : ""} attention` } : { level: "ok", attention: 0, ok, names, text: "All systems normal" };
 }
 
+/** "1 minute ago", "4 hours ago", "1 day ago": whole units, long words (the banner is read, not scanned). */
+export function agoLong(min: number): string {
+  const [n, u] = min < 60 ? [Math.max(1, Math.floor(min)), "minute"] : min < 1440 ? [Math.floor(min / 60), "hour"] : [Math.floor(min / 1440), "day"];
+  return `${n} ${u}${n === 1 ? "" : "s"} ago`;
+}
+const GITHUB_STALE_MIN = 180, UPTIME_STALE_MIN = 45; // same limits as the worker (lib/jobs.ts)
+const minSince = (iso: string | null | undefined, now: number) => { const t = iso ? Date.parse(iso) : NaN; return Number.isNaN(t) ? null : Math.max(0, (now - t) / 6e4); };
+
+/**
+ * The stale line, in plain words: how old the data is and which side stopped answering. Never names the cause
+ * (an expired or refused token is for Vin's alert email, not the public page). null = not stale.
+ */
+export function staleNote(h: Stats["health"] | undefined, now = Date.now()): string | null {
+  if (!h?.stale) return null;
+  const gh = h.jobs?.github, up = h.jobs?.uptime;
+  const late = (j: typeof gh, limit: number) => !!j && (j.ageMin == null ? !j.ok : j.ageMin > limit);
+  const since = minSince(h.since, now);
+  if (late(gh, GITHUB_STALE_MIN) || (!late(up, UPTIME_STALE_MIN) && gh && !gh.ok)) {
+    const m = gh?.ageMin ?? since;
+    return `${m == null ? "" : `Last updated ${agoLong(m)}. `}GitHub isn't answering right now, so this is the newest data the hub has.`;
+  }
+  if (late(up, UPTIME_STALE_MIN)) {
+    const m = up?.ageMin ?? since;
+    return `Site checks last ran ${m == null ? "a while ago" : agoLong(m)}, so up and down may be out of date.`;
+  }
+  return since == null ? "This may not be the newest data." : `Last updated ${agoLong(since)}. This is the newest data the hub has.`;
+}
+
 /** Banner lines: stale data, token near expiry. Empty = hide the banner. */
 export function bannerMessages(h: Stats["health"] | undefined, now = Date.now()): string[] {
   const out: string[] = [];
-  if (h?.stale) out.push(h.since ? `Data is stale since ${relTime(h.since, now)}` : "Data is stale");
+  const s = staleNote(h, now);
+  if (s) out.push(s);
   const d = h?.tokenDaysLeft;
   if (typeof d === "number" && d <= 14) out.push(d <= 0 ? "GitHub token has expired" : `GitHub token expires in ${d} day${d === 1 ? "" : "s"}`);
   return out;

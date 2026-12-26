@@ -18,8 +18,8 @@ export const seen: { expiry: number | null | undefined } = { expiry: undefined }
 
 /** `GitHub-Authentication-Token-Expiration: 2026-12-31 12:00:00 UTC` -> unix seconds, or null if absent/malformed/implausible. */
 export function parseExpiry(h: string | null | undefined): number | null {
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\s*(?:UTC|Z))?$/.exec((h ?? "").trim());
-  const ms = m ? Date.parse(`${m[1]}T${m[2]}Z`) : NaN;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\s*(?:UTC|Z|([+-]\d{2}):?(\d{2})))?$/.exec((h ?? "").trim());
+  const ms = m ? Date.parse(`${m[1]}T${m[2]}${m[3] ? `${m[3]}:${m[4]}` : "Z"}`) : NaN;
   return Number.isFinite(ms) && ms > Date.UTC(2020, 0, 1) && ms < Date.UTC(2100, 0, 1) ? Math.floor(ms / 1000) : null;
 }
 export const noteExpiry = (r: Response) => { seen.expiry = parseExpiry(r.headers.get("GitHub-Authentication-Token-Expiration")); };
@@ -44,6 +44,12 @@ export async function persistExpiry(db: D1Database): Promise<void> {
   } catch {}
 }
 
+/** Every job the cron runs (cron.ts `run` names). /api/health shows only these; the daily prune deletes any other `jobs` row,
+ *  e.g. ones an older deploy wrote, which would otherwise sit in /api/health forever with a growing age. */
+export const JOBS = ["github", "uptime", "posts", "prune", "loc", "psi"] as const;
+export type JobName = (typeof JOBS)[number];
+const isJob = (j: string): j is JobName => (JOBS as readonly string[]).includes(j);
+
 export interface JobRow { job: string; last_ok: number | null; last_err_code: string | null; last_err_at: number | null; alerted_at: number | null }
 export const GITHUB_STALE_S = 3 * 3600, UPTIME_STALE_S = 45 * 60, TOKEN_WARN_DAYS = 14;
 
@@ -57,6 +63,9 @@ export function staleSince(j: JobRow | undefined, limit: number, t = now()): num
 
 export const daysLeft = (exp: string | null | undefined, t = now()) => (exp && Number.isFinite(+exp) ? Math.floor((+exp - t) / 86400) : null);
 
+/** The day (UTC) the GitHub token runs out, "YYYY-MM-DD", or null when GitHub gave none. */
+export const tokenDay = (exp: string | null | undefined): string | null => (daysLeft(exp) == null ? null : new Date(+exp! * 1000).toISOString().slice(0, 10));
+
 export function computeHealth(rows: JobRow[], exp: string | null | undefined, t = now()) {
   const by = new Map(rows.map((r) => [r.job, r]));
   const since = [staleSince(by.get("github"), GITHUB_STALE_S, t), staleSince(by.get("uptime"), UPTIME_STALE_S, t)].filter((x): x is number => x != null);
@@ -64,7 +73,8 @@ export function computeHealth(rows: JobRow[], exp: string | null | undefined, t 
     stale: since.length > 0,
     since: since.length ? new Date(Math.min(...since) * 1000).toISOString() : null,
     tokenDaysLeft: daysLeft(exp, t),
-    jobs: Object.fromEntries(rows.map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
+    tokenExpires: tokenDay(exp), // the day only, never anything of the token itself
+    jobs: Object.fromEntries(rows.filter((r) => isJob(r.job)).map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
   };
 }
 
@@ -79,13 +89,23 @@ export function repoCap(raw: string | null | undefined): { shown: number; eligib
   }
 }
 
-/** meta 'gaps' JSON -> { noBlurb, noStage, staleStage } public repo names, or null before the first sync. staleStage is [] in rows written before it existed. */
-export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[]; staleStage: string[] } | null {
+/** meta 'gaps' JSON -> { noBlurb, noStage, staleStage, noCover, maybeStale, idleBuilding } public repo names, or null before the first sync. Lists added later are [] in rows written before them. */
+export function hubGapsOf(raw: string | null | undefined): { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[]; maybeStale: string[]; idleBuilding: string[] } | null {
   try {
-    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown; staleStage?: unknown } | null;
+    const j = JSON.parse(raw ?? "null") as { noBlurb?: unknown; noStage?: unknown; staleStage?: unknown; noCover?: unknown; maybeStale?: unknown; idleBuilding?: unknown } | null;
     const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
     const [a, b] = [list(j?.noBlurb), list(j?.noStage)];
-    return a && b ? { noBlurb: a, noStage: b, staleStage: list(j?.staleStage) ?? [] } : null;
+    return a && b ? { noBlurb: a, noStage: b, staleStage: list(j?.staleStage) ?? [], noCover: list(j?.noCover) ?? [], maybeStale: list(j?.maybeStale) ?? [], idleBuilding: list(j?.idleBuilding) ?? [] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** meta 'gaps' JSON -> its `files` list (see fileProblems), or null before a sync that writes it. Fixed words and public names only. */
+export function hubFilesOf(raw: string | null | undefined): { repo: string; file: string; problem: string }[] | null {
+  try {
+    const f = (JSON.parse(raw ?? "null") as { files?: unknown } | null)?.files;
+    return Array.isArray(f) ? f.flatMap((x) => (x && [x.repo, x.file, x.problem].every((s) => typeof s === "string") ? [{ repo: x.repo, file: x.file, problem: x.problem }] : [])) : null;
   } catch {
     return null;
   }

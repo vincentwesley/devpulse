@@ -1,16 +1,20 @@
 import "./style.css";
 import "./shell.css";
-import { getCommits, getHeatmap, getLanguages, getPosts, getProjects, getStats, getStatus, type Commit, type Heat, type Languages, type Post, type Project, type Res, type Stats } from "./api";
+import { getCommits, getHeatmap, getLanguages, getPosts, getProjects, getStats, getStatus, type Commit, type Heat, type Languages, type Post, type Project, type Res, type Stats, type Status } from "./api";
 import "./brand/logo-resize";
 import { renderActivity } from "./activity";
 import { renderContrib, renderFeatured, renderLangs, renderPulse, renderTotals } from "./bento";
 import { icon } from "./icons";
+import { navigate } from "./nav";
 import { renderPosts } from "./posts";
 import { renderProjects, showFailing } from "./projects";
 import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
 import { settle, updatedAgo } from "./ui";
+import { WEEK_PATH } from "./urlstate";
+
+document.documentElement.classList.remove("no-js"); // logo-init.js does this before paint; this covers a failed load of that file
 
 const root = document.documentElement;
 const btn = document.querySelector<HTMLButtonElement>("#theme")!;
@@ -24,7 +28,9 @@ function setTheme(t: "dark" | "light", save = false) {
   if (save) try { localStorage.setItem("theme", t); } catch {}
 }
 setTheme(root.dataset.theme === "light" ? "light" : "dark"); // theme-init.js already set it before paint
-btn.addEventListener("click", () => setTheme(root.dataset.theme === "light" ? "dark" : "light", true));
+// Real users get a short cross-fade between themes (View Transitions); tests, screenshots and reduced motion switch at once.
+const fade = (go: () => void) => (root.dataset.reveal !== undefined && "startViewTransition" in document && !matchMedia("(prefers-reduced-motion: reduce)").matches ? document.startViewTransition(go) : go());
+btn.addEventListener("click", () => fade(() => setTheme(root.dataset.theme === "light" ? "dark" : "light", true)));
 const kbd = document.querySelector<HTMLButtonElement>("#kbd")!;
 kbd.insertBefore(icon("command", 20), kbd.firstChild);
 // The palette loads on idle (so the first use is instant), or on the first shortcut / click, whichever comes first.
@@ -63,17 +69,52 @@ let lastFast = 0, lastSlow = 0;
 
 const retry = () => refresh(true);
 setRetry(retry);
+/** A bento tile's first content fades in over its skeleton (once; background refreshes swap without a fade). */
+const firstShow = (id: string) => {
+  const s = document.getElementById(id);
+  const b = s?.querySelector(":scope > .body:not(.skel)");
+  if (!s || !b || s.dataset.shown || !id.startsWith("tile-")) return;
+  s.dataset.shown = "1";
+  b.classList.add("fade-in");
+};
 const done = <T>(id: string, p: Promise<T>, render: (r: T) => void) =>
-  p.then(render).catch(() => {}).finally(() => settle(id, retry));
+  p.then(render).catch(() => {}).finally(() => { firstShow(id); settle(id, retry); });
+
+// ---- bad days: a failed refresh keeps the last good answers (never a blank page) and says how old they are ----
+const good: { projects?: Res<Project[]>; status?: Res<Status>; stats?: Res<Stats> } = {};
+let goodAt = 0, failed = false, swSaved = false;
+const offMsg = document.createElement("span");
+const tryNow = document.createElement("button");
+tryNow.type = "button";
+tryNow.className = "offline__btn";
+tryNow.textContent = "Try now";
+tryNow.addEventListener("click", () => { tryNow.disabled = true; refresh(true).finally(() => { tryNow.disabled = false; }); });
+/** One line under the header: offline, the API failing after a good load, or the service worker answering from its copy. */
+function syncNote() {
+  const mins = Math.max(1, Math.round((Date.now() - goodAt) / 6e4));
+  const text = !navigator.onLine ? "Offline: showing saved data."
+    : failed ? `Couldn't reach the hub just now, so you're seeing what loaded ${mins} minute${mins === 1 ? "" : "s"} ago.`
+    : swSaved ? "The hub isn't answering, so this is data saved on this device." : "";
+  offMsg.textContent = text;
+  const btn = failed && navigator.onLine;
+  if (!offMsg.isConnected || btn !== tryNow.isConnected) offline.replaceChildren(offMsg, ...(btn ? [tryNow] : []));
+  offline.hidden = !text;
+}
+const hold = <K extends keyof typeof good>(k: K, r: NonNullable<(typeof good)[K]>): NonNullable<(typeof good)[K]> => {
+  if (r.state === "ok") { good[k] = r as never; goodAt = Date.now(); return r; }
+  if (r.state === "error" && good[k]) { failed = true; return good[k]!; }
+  return r;
+};
 
 const run = async (slow: boolean) => {
   lastFast = Date.now();
-  offline.hidden = navigator.onLine;
+  failed = false;
+  swSaved = false;
   const keep = <K extends keyof typeof last>(key: K, f: () => Promise<(typeof last)[K]>) =>
     slow ? f().then((r) => (last[key] = r)) : Promise.resolve(last[key]);
   // Projects, status and stats move every 15 min server-side; the rest hourly.
-  const projects = getProjects(), status = getStatus();
-  const stats = getStats().then((r) => (last.stats = r));
+  const projects = getProjects().then((r) => hold("projects", r)), status = getStatus().then((r) => hold("status", r));
+  const stats = getStats().then((r) => (last.stats = hold("stats", r)));
   const commits = keep("commits", getCommits);
   const heat = keep("heat", getHeatmap), langs = keep("langs", getLanguages), posts = keep("posts", getPosts);
   const jobs: Promise<unknown>[] = [
@@ -89,12 +130,13 @@ const run = async (slow: boolean) => {
     done("tile-contrib", Promise.all([heat, stats]), ([h, s]) => renderContrib(h, s)),
     done("tile-langs", langs, renderLangs),
     done("status", status, (s) => { renderUptime(s); setStatus(s); }),
-    done("activity", commits, renderActivity),
+    done("activity", Promise.all([commits, projects]), ([c, p]) => renderActivity(c, p)),
     done("posts", posts, renderPosts),
     stats.then((s) => { syncedAt = s.state === "ok" ? s.data.syncedAt : null; tickUpdated(); }).catch(() => {}),
   ];
   if (slow) lastSlow = Date.now();
   await Promise.all(jobs);
+  syncNote();
 };
 // One refresh at a time. A call during a run is remembered (slow wins) and re-runs afterwards, so Retry is never dropped.
 let running: Promise<void> | null = null, queued: boolean | null = null;
@@ -111,6 +153,11 @@ function refresh(slow: boolean): Promise<void> {
   })();
   return running;
 }
+for (const id of ["week", "week-m"]) document.getElementById(id)!.addEventListener("click", (e) => {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  navigate(WEEK_PATH);
+});
 setAttnHandler(showFailing);
 renderRoute(); // /p/<name> direct load: show the page shell now, content once data arrives
 refresh(true).then(() => {
@@ -134,14 +181,14 @@ document.addEventListener("visibilitychange", () => {
   else if (now - lastFast >= 60_000) refresh(false);
 });
 
-// ---- offline banner + service worker ----
-const syncOnline = () => { offline.hidden = navigator.onLine; };
+// ---- offline note + service worker ----
+const syncOnline = () => syncNote();
 addEventListener("online", syncOnline);
 addEventListener("offline", syncOnline);
 syncOnline();
 if ("serviceWorker" in navigator) {
   try {
-    navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.stale) offline.hidden = false; });
+    navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.stale) { swSaved = true; syncNote(); } });
     // register() is a TrustedScriptURL sink under CSP require-trusted-types-for; the one policy only mints "/sw.js".
     const tt = (window as { trustedTypes?: { createPolicy(n: string, r: { createScriptURL(u: string): string }): { createScriptURL(u: string): string } } }).trustedTypes;
     const swUrl = tt?.createPolicy("devpulse", { createScriptURL: (u) => { if (u !== "/sw.js") throw new TypeError("blocked"); return u; } }).createScriptURL("/sw.js") ?? "/sw.js";

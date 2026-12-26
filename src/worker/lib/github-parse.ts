@@ -1,23 +1,27 @@
 // Pure GitHub response parsers (no I/O).
-import { HIDDEN_REPOS, STALE_STAGE_DAYS } from "../config";
+import { HIDDEN_REPOS, HIDDEN_TAGS, IDLE_DAYS, MAYBE_STALE_DAYS, MAYBE_STALE_PUSHES, QUIET_STAGES, STALE_STAGE_DAYS } from "../config";
 export interface Repo { full_name: string; name: string; homepage: string | null; topics?: string[]; private?: boolean; fork?: boolean; archived?: boolean; pushed_at?: string; default_branch?: string; stage?: Stage | null }
 
 const IGNORE = "devpulse-ignore";
 export const MAX_DEPS_FILE = 8 * 1024;
 
 export const isHttps = (u: string | null | undefined): boolean => {
-  try { return new URL(u ?? "").protocol === "https:"; } catch { return false; }
+  if (!u) return false; // most repos have no homepage: skip the URL parser's throw (the cron has 10 ms of CPU)
+  try { return new URL(u).protocol === "https:"; } catch { return false; }
 };
 
 /** Valid https homepage or null (= no site to monitor). */
 export const siteUrl = (r: Repo): string | null => (isHttps(r.homepage?.trim()) ? r.homepage!.trim() : null);
 
-/** True for a scrapped project on the HIDDEN_REPOS list ("owner/name" or "name", any case), or for the
+/** 8-hex FNV-1a: a short tag for cache busting and for HIDDEN_TAGS. It keeps a name out of plain sight; it is not security. */
+export const nameTag = (s: string): string => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return (h >>> 0).toString(16).padStart(8, "0"); };
+
+/** True for a project on the HIDDEN_REPOS or HIDDEN_TAGS list ("owner/name" or "name", any case), or for the
  *  owner's GitHub profile README repo ("owner/owner"), which is a profile page, not a project. */
-export const isHidden = (name: string | undefined, hidden: readonly string[] = HIDDEN_REPOS): boolean => {
+export const isHidden = (name: string | undefined, hidden: readonly string[] = HIDDEN_REPOS, tags: readonly string[] = HIDDEN_TAGS): boolean => {
   const parts = (name ?? "").toLowerCase().split("/");
   const n = parts.pop()!;
-  return n !== "" && (hidden.includes(n) || (parts.length === 1 && parts[0] === n));
+  return n !== "" && (hidden.includes(n) || tags.includes(nameTag(n)) || (parts.length === 1 && parts[0] === n));
 };
 
 /** Non-fork, non-archived, not `devpulse-ignore`, not hidden (scrapped by name, the profile README repo, or scrapped in a public repo's progress notes). */
@@ -99,42 +103,137 @@ export function parseDeps(text: string): string[] {
   } catch { return []; }
 }
 
-export interface Showcase { featured: boolean; tagline: string | null; image: string | null; links: { label: string; url: string }[] }
+export interface Showcase { featured: boolean; tagline: string | null; image: string | null; links: { label: string; url: string }[]; site: string | null }
 const IMAGE = /^[A-Za-z0-9._/-]{1,200}\.(png|jpe?g|webp|gif)$/;
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\x00-\x1F\x7F]/;
-const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) ? v.trim() : null);
+// Characters that reorder or hide the text around them: a tagline or link label with one could show other words than it holds.
+export const BIDI = /[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
+const str = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max && !CTRL.test(v.trim()) && !BIDI.test(v) ? v.trim() : null);
+/** GitHub's own text (a description, a commit headline): control, direction and invisible characters taken out. */
+export const plainText = (s: string): string => s.replace(new RegExp(`${CTRL.source}|${BIDI.source}`, "g"), "");
+
+/** A repo-relative picture path the /img route may serve (png, jpeg, webp or gif; no "..", "." or leading "/"), else null. */
+export function imagePath(v: unknown): string | null {
+  const img = typeof v === "string" ? v : "";
+  return IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".") ? img : null;
+}
+
+/** Why the hub shows less from a repo's `.devpulse.json` than it says, in fixed words (never the file's own text), or null when all
+ *  of it is used. A missing file is fine: it is optional. */
+export function devpulseProblem(text: string | null | undefined): string | null {
+  if (text == null) return null;
+  let j: unknown;
+  try { j = JSON.parse(text); } catch { return "not valid JSON, nothing in it is used"; }
+  const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(j)) return "not a JSON object, nothing in it is used";
+  const bad: string[] = [];
+  if (j.deps !== undefined && Array.isArray(j.deps) ? j.deps.length && !parseDeps(text).length : j.deps !== undefined) bad.push("deps");
+  if (j.showcase !== undefined) {
+    const s = j.showcase, used = parseShowcase(text);
+    if (!isObj(s)) bad.push("showcase");
+    else {
+      for (const k of ["tagline", "image", "site"] as const) if (s[k] !== undefined && s[k] !== null && !used[k]) bad.push(`showcase.${k}`);
+      if (s.featured !== undefined && typeof s.featured !== "boolean") bad.push("showcase.featured");
+      if (s.links !== undefined && (!Array.isArray(s.links) || s.links.length !== used.links.length)) bad.push("showcase.links");
+    }
+  }
+  return bad.length ? `not used because it isn't valid: ${bad.join(", ")}` : null;
+}
+
+const README_IMAGES = 32 * 1024, LINE_MAX = 2000;
+/** The first picture a README shows from its own repo, as a cover when .devpulse.json names none. Markdown `![..](path)`
+ *  and HTML `<img src="path">`, outside code fences and comments; links to other sites (badges, user-attachments) are skipped,
+ *  "./" is dropped, and a still picture wins over a GIF (demo GIFs are often past the /img route's 2 MB cap). */
+export function readmeImage(md: string | null | undefined): string | null {
+  if (!md) return null;
+  // One pass over the lines (this runs inside the cron's 10 ms CPU budget): drop fenced code and HTML comments.
+  const keep: string[] = [];
+  let fence: string | null = null, comment = false;
+  for (let line of md.slice(0, README_IMAGES).split(/\r?\n/)) {
+    const f = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (!comment && f) { fence = fence ? (fence === f ? null : fence) : f; continue; }
+    if (fence) continue;
+    let out = "";
+    while (line) {
+      if (comment) { const e = line.indexOf("-->"); if (e < 0) { line = ""; break; } comment = false; line = line.slice(e + 3); continue; }
+      const b = line.indexOf("<!--");
+      if (b < 0) { out += line; break; }
+      out += line.slice(0, b); comment = true; line = line.slice(b + 4);
+    }
+    keep.push(out);
+  }
+  // indexOf scans, no regex over the whole text, so even a hostile README stays linear.
+  const found: string[] = [];
+  const add = (raw: string) => {
+    const t = raw.trim().replace(/^<|>$/g, "").split(/\s/)[0] ?? "";
+    if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(t)) return; // another site, or a data: URL
+    const p = imagePath(t.replace(/^(\.\/)+/, "").split(/[?#]/)[0]);
+    if (p) found.push(p);
+  };
+  for (const full of keep) {
+    const line = full.slice(0, LINE_MAX);
+    for (let i = line.indexOf("!["); i >= 0; ) {
+      const close = line.indexOf("](", i + 2);
+      if (close < 0) break;
+      if (close - i > 302) { i = line.indexOf("![", close - 302); continue; } // alt text over 300 chars: not a picture
+      const end = line.indexOf(")", close + 2);
+      if (end < 0) break;
+      if (end - close <= 400) add(line.slice(close + 2, end));
+      i = line.indexOf("![", end + 1);
+    }
+    for (let i = line.indexOf("<img"); i >= 0; i = line.indexOf("<img", i + 4)) {
+      const tag = line.slice(i, i + 500), gt = tag.indexOf(">");
+      const src = /\ssrc *= *["']([^"']{1,300})["']/i.exec(gt < 0 ? tag : tag.slice(0, gt))?.[1];
+      if (src) add(src);
+    }
+  }
+  return found.find((p) => !/\.gif$/i.test(p)) ?? found[0] ?? null;
+}
+
+/** An https URL of at most 300 chars with no control characters and no credentials, trimmed; else null. */
+export function httpsUrl(v: unknown): string | null {
+  const url = typeof v === "string" ? v.trim() : "";
+  if (!url || url.length > 300 || !isHttps(url) || CTRL.test(url)) return null;
+  const u = new URL(url);
+  return u.username || u.password ? null : url;
+}
 
 /** `.devpulse.json` `showcase` block. Strict: every invalid field is dropped, never coerced. */
 export function parseShowcase(text: string): Showcase {
-  const out: Showcase = { featured: false, tagline: null, image: null, links: [] };
+  const out: Showcase = { featured: false, tagline: null, image: null, links: [], site: null };
   try {
     const s = (JSON.parse(text) as { showcase?: Record<string, unknown> } | null)?.showcase;
     if (!s || typeof s !== "object" || Array.isArray(s)) return out;
     out.featured = s.featured === true;
     out.tagline = str(s.tagline, 140);
-    const img = typeof s.image === "string" ? s.image : "";
-    if (IMAGE.test(img) && !img.startsWith("/") && !img.split("/").some((p) => p === ".." || p === ".")) out.image = img;
+    out.image = imagePath(s.image);
+    out.site = httpsUrl(s.site);
     if (Array.isArray(s.links) && s.links.length <= 5)
       out.links = s.links.flatMap((l: { label?: unknown; url?: unknown } | null) => {
-        const label = str(l?.label, 30), url = typeof l?.url === "string" ? l.url.trim() : "";
-        if (!label || url.length > 300 || !isHttps(url) || CTRL.test(url)) return [];
-        const u = new URL(url);
-        return u.username || u.password ? [] : [{ label, url }];
+        const label = str(l?.label, 30), url = httpsUrl(l?.url);
+        return label && url ? [{ label, url }] : [];
       });
   } catch { /* invalid JSON -> defaults */ }
   return out;
 }
 
 const MAX_README = 8 * 1024, EXCERPT = 1200, BULLETS = 6, PARAS = 2;
+const STRIP = /[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/g; // control and bidi characters, never in an excerpt
 /** README markdown -> plain-text excerpt (<=1200 chars): first paragraphs + up to 6 bullets, no markup, badges, images, HTML or code. Null if nothing usable. */
 export function readmeExcerpt(md: string | null | undefined): string | null {
   if (!md) return null;
   const lines = md.slice(0, MAX_README).replace(/<!--[\s\S]*?-->/g, "\n").replace(/<[^>]*>/g, "").split(/\r?\n/);
   const blocks: string[] = [];
-  let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null;
-  const flush = () => { if (para.length) { if (paras < PARAS) { blocks.push(para.join(" ")); paras++; } para = []; } };
+  // `kept` is never more than the length of the excerpt the blocks so far make (each block counted after the same cleanup
+  // and trim as the result, one character per gap between blocks). Once it passes EXCERPT, or no paragraph or bullet slot is
+  // left, later lines can't change the excerpt, so the loop stops there: the cron has 10 ms of CPU for every repo's files.
+  let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null, kept = 0;
+  const keep = (b: string) => { const n = b.replace(STRIP, "").trim().length; if (n) kept += (kept ? 1 : 0) + n; blocks.push(b); };
+  // A paragraph with an unfilled template slot ("{{PROJECT}}", "Fill the {{ }} placeholders") is starter text, not the project's.
+  const flush = () => { if (para.length) { const t = para.join(" "); if (paras < PARAS && !/\{\{[^{}]*\}\}/.test(t)) { keep(t); paras++; } para = []; } };
   for (const raw of lines) {
+    if ((paras >= PARAS && bullets >= BULLETS) || kept > EXCERPT) break;
     const f = /^\s*(```|~~~)/.exec(raw)?.[1];
     if (f) { fence = fence ? (fence === f ? null : fence) : f; flush(); continue; }
     if (fence) continue;
@@ -146,14 +245,25 @@ export function readmeExcerpt(md: string | null | undefined): string | null {
     l = l.replace(/[`~]+|\*\*|__|(^|\s)[*_]+(?=\S)|(?<=\S)[*_]+(?=\s|$)/g, "$1").replace(/\s+/g, " ").trim();
     if (!l || /^[\s\p{P}\p{S}]*$/u.test(l)) continue; // emptied by stripping (badge/image-only line)
     const b = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw.trim().replace(/^>\s?/, ""));
-    if (b) { flush(); if (bullets < BULLETS) { blocks.push("- " + l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); bullets++; } continue; }
+    if (b) { flush(); if (bullets < BULLETS) { keep("- " + l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); bullets++; } continue; }
     para.push(l);
   }
   flush();
   // Document order; bullets stay on adjacent lines, everything else is blank-line separated.
   const text = blocks.reduce((a, b, i) => a + (i ? (b.startsWith("- ") && blocks[i - 1].startsWith("- ") ? "\n" : "\n\n") : "") + b, "");
-  const out = text.replace(/[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/g, "").trim();
+  const out = text.replace(STRIP, "").trim();
   return out ? (out.length > EXCERPT ? out.slice(0, EXCERPT - 1).trimEnd() + "…" : out) : null;
+}
+
+const LEAD_MIN = 20, LEAD_MAX = 200;
+/** The first real paragraph of a stored README excerpt, for a project with no tagline and no GitHub description: one line, at most
+ *  200 characters (cut at a word). Bullets and one-word lines don't count. Null when there is none. */
+export function readmeLead(excerpt: string | null | undefined): string | null {
+  const p = (excerpt ?? "").split(/\n+/).map((l) => l.trim()).find((l) => l.length >= LEAD_MIN && !l.startsWith("- "));
+  if (!p) return null;
+  if (p.length <= LEAD_MAX) return p;
+  const cut = p.slice(0, LEAD_MAX - 1), sp = cut.lastIndexOf(" ");
+  return `${(sp > LEAD_MAX / 2 ? cut.slice(0, sp) : cut).replace(/[\s.,;:]+$/, "")}…`;
 }
 
 // ---- GraphQL `viewer.repositories` -> public project rows + private aggregates ----
@@ -168,9 +278,10 @@ export interface GqlRepo {
   latestRelease?: { tagName: string; publishedAt?: string | null } | null;
   licenseInfo?: { spdxId?: string | null; name?: string | null } | null;
   // The repo list asks only for these files' sizes; their text comes from a separate call (see github.ts fetchBlobs).
-  object?: { text?: string | null; byteSize?: number | null } | null; // .devpulse.json
-  readme?: { text?: string | null; byteSize?: number | null } | null;
-  notes?: { text?: string | null; byteSize?: number | null } | null; // docs/next-session.md
+  // `oid` is the file's git id: the sync reads a repo's files again only when one changed (github.ts filesKey).
+  object?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null; // .devpulse.json
+  readme?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null;
+  notes?: { text?: string | null; byteSize?: number | null; oid?: string | null } | null; // docs/next-session.md
 
   defaultBranchRef?: { target?: {
     statusCheckRollup?: { state?: string } | null;
@@ -196,27 +307,55 @@ const langsOf = (n: GqlRepo): Lang[] =>
 /** A repo's stage and the date on its notes' `Updated:` line, keyed by `owner/name`. Public repos only. */
 export interface StageInfo { stage: Stage | null; updated: string | null }
 /** Everything the hub takes from a public repo's files: `.devpulse.json` (deps, showcase), README excerpt, notes stage. */
-export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null }
+export interface Extra extends StageInfo { deps: string[]; showcase: Showcase; readme: string | null; bad?: FileProblem[] }
+/** One file the hub can't use as written, for /api/health. `problem` is always our own words. */
+export interface FileProblem { file: string; problem: string }
 export type ExtraMap = ReadonlyMap<string, Extra>;
+
+// What each file gives, on its own, so the sync can keep a file's result while its git id stays the same (github.ts).
+export interface DpPart { deps: string[]; showcase: Showcase; bad?: string }
+export interface RmPart { readme: string | null; image: string | null }
+export type NtPart = StageInfo & { bad?: string };
+export interface FileParts { dp: DpPart; rm: RmPart; nt: NtPart }
+export const dpPart = (devpulse: string | null | undefined): DpPart => {
+  const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
+  const bad = devpulse && !dp ? "over 8 KB, not read" : devpulseProblem(devpulse);
+  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), ...(bad ? { bad } : {}) };
+};
+export const rmPart = (readme: string | null | undefined): RmPart => ({ readme: readmeExcerpt(readme), image: readmeImage(readme) });
+/** Notes that exist but give no stage say why, so /api/health can tell "no Status line" from "a word the hub doesn't know". */
+export const ntPart = (notes: string | null | undefined): NtPart => {
+  const s = parseStage(notes);
+  if (s.stage || notes == null) return s;
+  return { ...s, bad: /^\s*(?:[-*+]\s+)?(?:\*\*|__)?status(?:\*\*|__)?\s*:/im.test(notes.slice(0, NOTES_SCAN)) ? "the Status line isn't under a \"## Status\" heading, or its word isn't a known stage" : "no Status line near the top" };
+};
+const DP_FILE = ".devpulse.json", NT_FILE = "docs/next-session.md";
+/** One project's file data from its three parts. .devpulse.json's picture wins; else the README's first own picture. */
+export const extraFromParts = ({ dp, rm, nt }: FileParts): Extra =>
+  ({ deps: [...dp.deps], showcase: { ...dp.showcase, links: [...dp.showcase.links], image: dp.showcase.image ?? rm.image }, readme: rm.readme, stage: nt.stage, updated: nt.updated,
+    bad: [...(dp.bad ? [{ file: DP_FILE, problem: dp.bad }] : []), ...(nt.bad ? [{ file: NT_FILE, problem: nt.bad }] : [])] });
 
 /** Extra from the files' text (any may be null: missing, too big or not fetched). */
 export function extraFromText(devpulse: string | null | undefined, readme: string | null | undefined, notes: string | null | undefined): Extra {
-  const dp = devpulse && devpulse.length <= MAX_DEPS_FILE ? devpulse : "";
-  return { deps: dp ? parseDeps(dp) : [], showcase: parseShowcase(dp), readme: readmeExcerpt(readme), ...parseStage(notes) };
+  return extraFromParts({ dp: dpPart(devpulse), rm: rmPart(readme), nt: ntPart(notes) });
 }
-export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null }
+export interface StoredExtra { deps: string | null; tagline: string | null; featured: number | null; cover_path: string | null; links_json: string | null; readme_excerpt: string | null; stage: string | null; stage_updated: string | null; url?: string | null }
 /** Extra from a stored projects row: what the hub showed last time, kept when the files can't be read this sync. */
 export function extraFromRow(r: StoredExtra): Extra {
   let links: Showcase["links"] = [];
   try { const j = JSON.parse(r.links_json ?? "[]"); if (Array.isArray(j)) links = j.filter((l) => l && typeof l.label === "string" && typeof l.url === "string"); } catch { /* none */ }
   const stage = (STAGES as readonly string[]).includes(r.stage ?? "") ? (r.stage as Stage) : null;
-  return { deps: parseDeps(r.deps ?? "[]"), showcase: { featured: !!r.featured, tagline: r.tagline, image: r.cover_path, links }, readme: r.readme_excerpt, stage, updated: stage ? r.stage_updated : null };
+  // The stored site is kept as the fallback site, so a live link read from .devpulse.json survives a sync whose files call failed.
+  // A GitHub Website field still wins in toRepo, so this never hides a newer one.
+  return { deps: parseDeps(r.deps ?? "[]"), showcase: { featured: !!r.featured, tagline: r.tagline, image: r.cover_path, links, site: httpsUrl(r.url) }, readme: r.readme_excerpt, stage, updated: stage ? r.stage_updated : null };
 }
 
 const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_updated: string | null } => {
   const s = n.isPrivate ? undefined : extras.get(n.nameWithOwner); // private repos' files are never fetched
   return {
-    full_name: n.nameWithOwner, name: n.name, homepage: n.homepageUrl ?? null, private: n.isPrivate, archived: !!n.isArchived,
+    // The GitHub "Website" field wins; a public repo without one (or with a non-https one, never kept) can name its live site in
+    // .devpulse.json showcase.site, so a new project gets its link, uptime and Lighthouse without a repo setting.
+    full_name: n.nameWithOwner, name: n.name, homepage: isHttps(n.homepageUrl?.trim()) ? n.homepageUrl! : s?.showcase.site ?? null, private: n.isPrivate, archived: !!n.isArchived,
     topics: (n.repositoryTopics?.nodes ?? []).flatMap((t) => (t ? [t.topic.name] : [])), pushed_at: n.pushedAt ?? undefined,
     stage: s?.stage ?? null, stage_updated: s?.stage ? s.updated : null,
   };
@@ -226,12 +365,15 @@ const toRepo = (n: GqlRepo, extras: ExtraMap = new Map()): Repo & { stage_update
 export const noteCandidates = (nodes: GqlRepo[], max: number): string[] =>
   selectProjects(nodes.map((n) => toRepo(n)), max).map((r) => r.full_name);
 
+/** GitHub's own address for a commit (the repo list no longer asks for it: about 85 bytes per commit, 450 commits a sync). */
+export const commitUrl = (full: string, oid: string): string => `https://github.com/${full}/commit/${oid}`;
+
 function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Extra): PubRepo {
   const t = n.defaultBranchRef?.target;
   return {
     ...r,
     repo_id: n.id ?? null,
-    description: n.description?.trim() || null, language: n.primaryLanguage?.name ?? null,
+    description: plainText(n.description ?? "").trim() || null, language: n.primaryLanguage?.name ?? null,
     stars: n.stargazerCount ?? 0, forks: n.forkCount ?? 0, created_at: n.createdAt ?? null,
     release_tag: n.latestRelease?.tagName ?? null, release_at: n.latestRelease?.publishedAt ?? null,
     license: n.licenseInfo?.spdxId && n.licenseInfo.spdxId !== "NOASSERTION" ? n.licenseInfo.spdxId : n.licenseInfo?.name ?? null,
@@ -241,7 +383,7 @@ function mapPublic(r: Repo & { stage_updated: string | null }, n: GqlRepo, x: Ex
     showcase: x.showcase,
     readme: x.readme, // public repos only: mapPublic never runs for private ones
     commits: (t?.history?.nodes ?? []).flatMap((c) =>
-      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: (c.messageHeadline ?? "").split("\n")[0], url: c.url ?? "", author: c.author?.user?.login ?? c.author?.name ?? "unknown", ts: c.committedDate ?? "" }] : []),
+      c ? [{ repo: n.nameWithOwner, sha: c.oid, message: plainText((c.messageHeadline ?? "").split("\n")[0]), url: c.url ?? commitUrl(n.nameWithOwner, c.oid), author: plainText(c.author?.user?.login ?? c.author?.name ?? "") || "unknown", ts: c.committedDate ?? "" }] : []),
   };
 }
 
@@ -267,7 +409,7 @@ export function mapRepos(nodes: GqlRepo[], max = Infinity, extras: ExtraMap = ne
 }
 
 const GAP_LIST = 30;
-export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[] }
+export interface HubGaps { noBlurb: string[]; noStage: string[]; staleStage: string[]; noCover: string[]; maybeStale: string[]; idleBuilding: string[] }
 /** Newest default-branch commit date (YYYY-MM-DD) among the commits the sync read, or null. */
 const lastCommitDay = (r: PubRepo): string | null => {
   const ts = r.commits.map((c) => c.ts).filter((t) => !Number.isNaN(Date.parse(t))).sort().pop();
@@ -278,13 +420,36 @@ const lastCommitDay = (r: PubRepo): string | null => {
  * noBlurb = no GitHub description or showcase tagline; noStage = no `## Status` block in docs/next-session.md;
  * staleStage = the block's Updated date is more than STALE_STAGE_DAYS older than the newest default-branch commit.
  */
-export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS): HubGaps {
+export function hubGaps(pub: PubRepo[], staleDays = STALE_STAGE_DAYS, at: { now?: number; dpSince?: Readonly<Record<string, string>> } = {}): HubGaps {
+  const now = at.now ?? Date.now(), ago = (day: string | null | undefined) => (day && !Number.isNaN(Date.parse(day)) ? (now - Date.parse(day)) / 864e5 : null);
   const names = (f: (r: PubRepo) => boolean) => pub.filter(f).map((r) => r.name).sort().slice(0, GAP_LIST);
   const stale = (r: PubRepo) => {
     const last = lastCommitDay(r);
-    return !!(r.stage && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
+    return !!(r.stage && !QUIET_STAGES.has(r.stage) && r.stage_updated && last && Date.parse(last) - Date.parse(r.stage_updated) > staleDays * 864e5);
   };
-  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale) };
+  // noCover: no showcase.image, so the project page has no picture (a repo fixes it with a real screenshot in .devpulse.json).
+  // maybeStale: busy lately, but neither the Status block nor .devpulse.json changed in MAYBE_STALE_DAYS (dpSince = the day the
+  // sync first saw the file's current version; a repo it has no day for is left out, so nothing is flagged on a guess).
+  const busy = (r: PubRepo) => r.commits.filter((c) => (ago(c.ts) ?? Infinity) <= MAYBE_STALE_DAYS).length >= MAYBE_STALE_PUSHES;
+  const quiet = (day: string | null | undefined) => (ago(day) ?? Infinity) > MAYBE_STALE_DAYS;
+  const since = at.dpSince ?? {};
+  const maybeStale = (r: PubRepo) => !QUIET_STAGES.has(r.stage ?? "") && busy(r) && quiet(r.stage_updated) && r.full_name in since && quiet(since[r.full_name]);
+  const idle = (r: PubRepo) => r.stage === "Building" && (ago(r.pushed_at) ?? 0) > IDLE_DAYS;
+  return { noBlurb: names((r) => !r.description && !r.showcase.tagline), noStage: names((r) => !r.stage), staleStage: names(stale), noCover: names((r) => !r.showcase.image), maybeStale: names(maybeStale), idleBuilding: names(idle) };
+}
+
+const FILE_LIST = 60;
+/** Files the hub shows less for, by public repo name: broken or oversized ones, and notes with no usable stage. From the sizes and
+ *  text the sync already has, so no extra GitHub call. A repo whose files weren't read this time is left out rather than guessed. */
+export function fileProblems(pub: PubRepo[], nodes: ReadonlyMap<string, GqlRepo>, extras: ExtraMap, readmeMax: number, notesMax: number): (FileProblem & { repo: string })[] {
+  const over = (b: GqlRepo["object"], max: number) => typeof b?.byteSize === "number" && b.byteSize > max;
+  return pub.flatMap((r) => {
+    const n = nodes.get(r.full_name), out = [...(extras.get(r.full_name)?.bad ?? [])];
+    if (over(n?.object, MAX_DEPS_FILE)) out.push({ file: DP_FILE, problem: "over 8 KB, not read" });
+    if (over(n?.notes, notesMax)) out.push({ file: NT_FILE, problem: "over 32 KB, not read" });
+    if (over(n?.readme, readmeMax)) out.push({ file: "README.md", problem: "over 32 KB, not read" });
+    return out.map((p) => ({ repo: r.name, ...p }));
+  }).sort((a, b) => a.repo.localeCompare(b.repo) || a.file.localeCompare(b.file)).slice(0, FILE_LIST);
 }
 
 export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }

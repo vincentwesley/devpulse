@@ -67,6 +67,7 @@ describe("routes", () => {
     }))!;
     const b = (await r.json()) as any;
     expect(Object.keys(b)).toEqual(["all"]); // no public-only list: it would let a diff reveal private bytes
+    expect(b.all.every((l: any) => l.bytes % 10_000 === 0)).toBe(true); // exact bytes minus /api/projects' would be the private ones
     expect(b.all.map((l: any) => [l.lang, l.pct, l.color])).toEqual([["CSS", 36.7, "#663399"], ["Rust", 33.3, "#dea584"], ["TypeScript", 30, "#3178c6"]]);
   });
   it("other paths -> null", async () => {

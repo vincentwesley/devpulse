@@ -47,7 +47,10 @@ test("ledger: real table, default order, columns", async ({ page }) => {
 test("sort: headers toggle aria-sort and order", async ({ page }) => {
   await open(page);
   const th = (n: string) => page.getByRole("columnheader", { name: n });
+  await expect(th("Last push")).toHaveAttribute("aria-sort", "none"); // the default is the showcase order, no column
+  await th("Last push").getByRole("button").click();
   await expect(th("Last push")).toHaveAttribute("aria-sort", "descending");
+  expect(page.url()).toContain("sort=active");
   await th("Project").getByRole("button").click();
   expect(await names(page)).toEqual(["Alpha", "Beta <b>x</b>", "Gamma", "NoSite"]);
   await expect(th("Project")).toHaveAttribute("aria-sort", "ascending");
@@ -115,6 +118,17 @@ test("keyboard: j/k move rows, Enter opens the pane, f searches, Esc closes", as
   await expect(page.getByRole("searchbox", { name: "Search" })).toBeFocused();
   await page.keyboard.type("jk"); // typing in the field is not a shortcut
   await expect(page.locator(".proj")).toHaveCount(0);
+});
+
+test("Firefox's Enter on a link (click detail 1) still moves focus into the pane", async ({ page }) => {
+  await open(page);
+  // Firefox sends a link opened with Enter as a click with detail 1, which looked like a mouse click before.
+  await page.locator("a.lg-name").first().evaluate((a) => {
+    a.focus();
+    a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(pane(page).getByRole("heading", { level: 3, name: "Alpha" })).toBeFocused();
 });
 
 test("pane: row click fills it, URL /p/<name>, Back closes, Forward reopens, switching keeps one entry", async ({ page }) => {

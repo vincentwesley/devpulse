@@ -51,6 +51,10 @@ if (link && svg) {
   let dragging = false;
   let suppress = false;
   const max = () => (narrow.matches ? X.middle : X.long);
+  // A link is dragged by the browser itself (to drop it in another tab): in Firefox that took the pointer away after a few
+  // pixels, so the logo never changed (found by the Firefox test run, 25 Dec 2026). Enter and a plain click still open it.
+  link.setAttribute("draggable", "false");
+  link.addEventListener("dragstart", (e) => e.preventDefault());
   link.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || e.button) return;
     id = e.pointerId;

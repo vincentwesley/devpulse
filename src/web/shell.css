@@ -13,6 +13,8 @@ html { scroll-padding-top: calc(var(--header-h) + var(--s3)); }
 #kbd { display: none; } /* phones: no keyboard, and the one-line header needs the room */
 .verdict { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; min-height: 32px; padding: 0 var(--s3); box-sizing: border-box; font: 400 var(--fs-meta)/1 var(--font-data); border: var(--rule-strong); }
 .verdict__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under 360px the header can't fit "1 needs attention" on one line: wrap it instead of cutting it to "1 needs at…". */
+@media (max-width: 359.98px) { .verdict { min-height: 40px; } .verdict__t { white-space: normal; text-overflow: clip; line-height: 1.15; } }
 .dp-glyph::before { content: var(--glyph-ok); color: var(--fg-muted); }
 .verdict[data-s="ok"] { border-color: var(--live); }
 .verdict[data-s="ok"] .dp-glyph::before { color: var(--live); }
@@ -20,6 +22,10 @@ html { scroll-padding-top: calc(var(--header-h) + var(--s3)); }
 .verdict[data-s="attn"] .dp-glyph::before { content: var(--glyph-attn); color: var(--attn-fg); }
 .iconbtn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-width: 44px; min-height: 44px; padding: 0 var(--s3); box-sizing: border-box; font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg); background: transparent; border: var(--rule-strong); border-radius: 0; cursor: pointer; }
 .kbd__k { display: none; }
+#week { text-decoration: none; }
+/* the way to /week: in the header where it fits, beside the Projects heading on narrower screens */
+#week-m { display: none; }
+@media (max-width: 639.98px) { #week { display: none; } #week-m { display: inline-flex; align-items: center; min-height: 44px; margin-block: -12px; color: var(--accent); } }
 @media (hover: hover) { .iconbtn:hover { color: var(--accent); border-color: var(--accent); } }
 @media (min-width: 480px) { #kbd { display: inline-flex; } }
 @media (min-width: 640px) { .top__upd { display: block; } .top__upd2 { display: none; } }
@@ -30,7 +36,9 @@ html { scroll-padding-top: calc(var(--header-h) + var(--s3)); }
 .banner, .offline { margin: 0; padding: var(--s2) var(--s4); font-size: var(--fs-meta); border-top: var(--rule); background: color-mix(in srgb, var(--attn) 18%, var(--bg)); }
 .banner { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s1) var(--s5); }
 .banner__msg::before { content: var(--glyph-attn); margin-right: var(--s2); color: var(--attn-fg); }
-.offline { text-align: center; }
+.offline { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 var(--s3); text-align: center; }
+.offline__btn { min-height: 44px; margin: calc(-1 * var(--s2)) 0; padding: 0 var(--s2); font: inherit; font-weight: 600; color: inherit; background: none; border: 0; border-radius: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } /* 44px tall without growing the one-line note */
+.offline__btn:disabled { opacity: .6; cursor: progress; }
 .banner[hidden], .offline[hidden] { display: none; }
 
 /* ---- main ---- */
@@ -66,6 +74,28 @@ main > section[hidden] { display: none; }
 #posts .skel { min-height: 7rem; }
 @media (min-width: 900px) { #ledger .skel { min-height: 34rem; } }
 
+/* ---- first content of a bento tile fades in over its skeleton, a beat apart (opacity only: no layout shift); real users only ---- */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-reveal] .fade-in { animation: dp-fade 0.4s ease-out both; }
+  html[data-reveal] #tile-pulse .fade-in { animation-delay: 60ms; }
+  html[data-reveal] #tile-totals .fade-in { animation-delay: 120ms; }
+  html[data-reveal] #tile-langs .fade-in { animation-delay: 160ms; }
+  html[data-reveal] #tile-contrib .fade-in { animation-delay: 200ms; }
+  @keyframes dp-fade { from { opacity: 0; } }
+  /* Contributions, first show only: the heat strip sweeps in left to right, the weekday bars grow from the baseline, one after another */
+  html[data-reveal] .fade-in .heat { animation: dp-sweep 0.9s ease-out 0.25s both; }
+  html[data-reveal] .fade-in .wk .bar { transform-box: fill-box; transform-origin: 50% 100%; animation: dp-grow 0.5s var(--fx-ease) both; }
+  html[data-reveal] .fade-in .wk-col:nth-child(2) .bar { animation-delay: 40ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(3) .bar { animation-delay: 80ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(4) .bar { animation-delay: 120ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(5) .bar { animation-delay: 160ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(6) .bar { animation-delay: 200ms; }
+  html[data-reveal] .fade-in .wk-col:nth-child(7) .bar { animation-delay: 240ms; }
+  @keyframes dp-sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @keyframes dp-grow { from { transform: scaleY(0); } }
+}
+.hub-btn.dt-share { min-width: 8.5rem; } /* room for "Link copied", so the buttons beside it never move */
+
 /* ---- scroll reveal: opt-in (main.ts sets data-reveal for real users only) so screenshots, print and axe never see half-faded content ---- */
 @keyframes mo-reveal { from { opacity: 0; translate: 0 1.5rem; } to { opacity: 1; translate: 0 0; } }
 @supports (animation-timeline: view()) {
@@ -88,4 +118,20 @@ main > section[hidden] { display: none; }
   .lg-sort .icon { display: none; }
   .lg-table tr, .tile, .act li, .st__site { break-inside: avoid; }
   a { color: inherit; text-decoration: none; }
+  /* Desktop with a project open in the pane: print that project, like the phone page, not the hub. */
+  body:has(#detail-pane:not([hidden])) #main > :not(#projects):not(.creator),
+  body:has(#detail-pane:not([hidden])) #projects > .sec-head,
+  body:has(#detail-pane:not([hidden])) #ledger,
+  body:has(#detail-pane:not([hidden])) .dt-close { display: none !important; }
+  body:has(#detail-pane:not([hidden])) .master { display: block; }
+  body:has(#detail-pane:not([hidden])) #detail-pane { display: block !important; position: static; max-height: none; overflow: visible; padding: 0; box-shadow: none; background: none; }
 }
+
+/* JavaScript off: no endless placeholders; the project list the Worker writes into <noscript> stands in (index.html, routes/page.ts). */
+.no-js [aria-busy="true"] { display: none; }
+.nojs-note { margin: var(--s3) 0; color: var(--fg-muted); }
+.nojs-list { list-style: none; margin: 0; padding: 0; }
+.nojs-list li { padding: var(--s3) 0; border-bottom: var(--rule); }
+.nojs-list a { font-weight: 600; }
+.nojs-stage { margin-left: var(--s2); font: 400 var(--fs-micro)/1.2 var(--font-label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); }
+.nojs-list p { margin: var(--s2) 0 0; overflow-wrap: anywhere; }

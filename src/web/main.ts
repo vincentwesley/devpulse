@@ -170,15 +170,15 @@ loadPalette(); // small chunk, requested alongside the data so the first shortcu
 setInterval(() => {
   tickUpdated();
   if (document.hidden) return;
-  const now = Date.now();
-  if (now - lastSlow >= 60 * 60_000 - 5000) refresh(true);
-  else if (now - lastFast >= 5 * 60_000 - 5000) refresh(false);
+  const now = Date.now(); // apart either way: a clock set back while the page is open must not stop the updates
+  if (Math.abs(now - lastSlow) >= 60 * 60_000 - 5000) refresh(true);
+  else if (Math.abs(now - lastFast) >= 5 * 60_000 - 5000) refresh(false);
 }, 60_000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
   const now = Date.now();
-  if (now - lastSlow >= 10 * 60_000) refresh(true);
-  else if (now - lastFast >= 60_000) refresh(false);
+  if (Math.abs(now - lastSlow) >= 10 * 60_000) refresh(true);
+  else if (Math.abs(now - lastFast) >= 60_000) refresh(false);
 });
 
 // ---- offline note + service worker ----

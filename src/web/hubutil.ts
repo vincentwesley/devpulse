@@ -9,11 +9,12 @@ export type StatusFilter = "all" | "live" | "failing" | "wip";
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60],
 ];
-/** "3 days ago" from an ISO timestamp; "" when missing/invalid. The single shared relTime. */
+/** "3 days ago" from an ISO timestamp; "" when missing/invalid. The single shared relTime. What it is asked about has
+ *  happened, so on a device whose clock is slow a push of a moment ago reads "just now", never "in 5 hr.". */
 export function relTime(iso: string | null | undefined, now = Date.now()): string {
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return "";
-  const s = Math.round((t - now) / 1000);
+  const s = Math.min(0, Math.round((t - now) / 1000));
   const f = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
   for (const [u, n] of UNITS) if (Math.abs(s) >= n) return f.format(Math.trunc(s / n), u);
   return "just now";

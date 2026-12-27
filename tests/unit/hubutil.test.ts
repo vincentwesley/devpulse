@@ -9,6 +9,7 @@ describe("hub helpers", () => {
     const now = Date.parse("2026-10-20T00:00:00Z");
     expect(relTime("2026-10-17T00:00:00Z", now)).toMatch(/3.*ago/);
     expect(relTime("2026-10-19T23:59:50Z", now)).toBe("just now");
+    expect(relTime("2026-10-20T05:00:00Z", now)).toBe("just now"); // this device is 5 hours slow: never "in 5 hr."
     expect(relTime(null)).toBe("");
     expect(relTime("nope")).toBe("");
   });

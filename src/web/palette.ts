@@ -76,7 +76,7 @@ function choose(i: number) {
 function ensure() {
   if (dlg) return;
   dlg = el("dialog", "", "pal hs-card", { "aria-label": "Command palette" });
-  input = el("input", "", "pal__in", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "pal-list", "aria-autocomplete": "list", "aria-label": "Search projects, sections and actions", placeholder: "Type to searchâ€¦", autocomplete: "off", spellcheck: "false" });
+  input = el("input", "", "pal__in", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "pal-list", "aria-autocomplete": "list", "aria-label": "Search projects, sections and actions", placeholder: "Type to search…", autocomplete: "off", spellcheck: "false" });
   list = el("ul", "", "pal__list", { id: "pal-list", role: "listbox", "aria-label": "Results" });
   hint = el("p", "", "pal__hint muted", { role: "status" });
   help = el("div", "", "pal__help");

@@ -235,6 +235,28 @@ test("deep link /p/<name> cold load opens the pane; unknown name is a friendly p
   await expect(page.locator(".proj")).toHaveCount(4);
 });
 
+test("a mistyped address: the hub's own Page not found, with a way home and real projects to try", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "/projekts/%3Cb%3Ex");
+    await expect(page.locator("#pp h1")).toHaveText("Page not found");
+    await expect(page.locator("#pp h1")).toBeFocused();
+    await expect(page.locator("#pp")).toContainText("Nothing is at “/projekts/<b>x”.");
+    await expect(page.locator("#pp b")).toHaveCount(0);
+    await expect(page).toHaveTitle("Not found · DevPulse");
+    await expect(page.locator(".pp-try a")).toHaveCount(4);
+    await expect(page.locator("#projects")).toBeHidden();
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    await page.getByRole("link", { name: "← All projects" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator(".proj")).toHaveCount(4);
+    await page.goBack();
+    await expect(page.locator("#pp h1")).toHaveText("Page not found");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".proj")).toHaveCount(4);
+  }
+});
+
 test("palette: / opens it, fuzzy pick opens the pane and selects the row, Ctrl+K, help", async ({ page }) => {
   await open(page);
   const pal = page.getByRole("dialog", { name: "Command palette" });

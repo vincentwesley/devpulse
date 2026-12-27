@@ -126,6 +126,21 @@ Open each within 20 minutes of the deploy (the first sync runs on the next quart
 
 If one is off, tell Claude which number, and paste what `/api/health` shows (it holds no secret: counts, names of public repos and job ages only). The table below says where each problem usually comes from.
 
+## Going back to the last good version
+
+What a bad deploy looks like: the page stays empty or loses its look, or `/api/health` shows an error page or `"ok": false` that is still there after 20 minutes. (A build that fails is not one: Cloudflare then keeps the old version up.)
+
+1. Open https://dash.cloudflare.com > Workers & Pages > `devpulse` > Deployments.
+2. Find the version that was live before the merge. Press the three dots on the right of it > "Rollback" > confirm. It is live within a minute.
+3. Open https://devpulse.vwesley.workers.dev in a private window (Ctrl+Shift+N) and look at the first item of the list above.
+4. Tell Claude what you saw. The code on GitHub still holds the merge, so the next merge publishes it again: the fix has to land first.
+
+What it undoes: the hub's pages, its API and what the 15-minute job does. What it doesn't: the database, the secrets and settings in Cloudflare, and anything on GitHub. #43 brings no database update, so the version before it fits the same database; if a later merge does bring one, its pull request says whether the older version still works with it. Cloudflare keeps the 100 newest versions.
+
+If the data itself looks wrong: wait for the next sync first. Projects, commits, languages and CI are read from GitHub again every hour and in full at 08:00 Singapore time, so they repair themselves. Only the uptime and Lighthouse history lives nowhere else. If that was damaged, ask Claude: the free plan can turn the whole database back to any minute of the last 7 days (D1 Time Travel). It overwrites what is there now, so it is never the first thing to try.
+
+Sources: [Workers rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/), [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/).
+
 ## Something looks wrong on the hub
 
 Most fixes happen in the project's own repo, not here, and show within 15 minutes of the merge (the next sync). `/api/health` is the hub's own to-do list: https://devpulse.vwesley.workers.dev/api/health (Inbox 332).
@@ -155,6 +170,6 @@ Most fixes happen in the project's own repo, not here, and show within 15 minute
 | Lighthouse calls fail | Old scores stay, or none show | `jobs.psi` in `/api/health` (`src/worker/psi.ts`) |
 | The blog feed fails | The old posts stay (`src/worker/posts.ts:11` [JobError]) | `jobs.posts` in `/api/health` |
 | The cron stops altogether | Everything freezes | The banner still appears, because the page's health check works the ages out itself (`src/worker/lib/jobs.ts:69` [computeHealth]). No email: the cron sends those |
-| A merge to this repo is not deployed | The hub runs the old code | Nothing warns you. Deploys are by hand (README, "Deploy"), database update first |
+| A merge to this repo is not deployed | The hub runs the old code | Nothing warns you. Cloudflare's Builds page for the Worker shows a failed build; without Git builds, deploys are by hand (README, "Deploy"), database update first |
 
 Emails need the `ALERT_TO` secret; without it they are silently off (`src/worker/alerts.ts:21` [ALERT_TO]).

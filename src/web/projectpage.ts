@@ -2,7 +2,7 @@ import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status
 import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
-import { isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
+import { isHomePath, isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
 
 const TITLE = "DevPulse";
 const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activity.";
@@ -107,6 +107,29 @@ function suggest(name: string): Project[] {
   return [...new Set([...near, ...ps])].slice(0, 4);
 }
 
+/** A mistyped address (not a project's): the way back and a few real projects. */
+function lostPage(path: string) {
+  const root = el("div", "", "pp");
+  let shownPath = path;
+  try { shownPath = decodeURIComponent(path); } catch { /* a stray %: as it was typed */ }
+  add(root, back(), el("h1", "Page not found", "dt-title", { tabindex: "-1" }), el("p", `Nothing is at “${shownPath.slice(0, 120)}”. The address may have a typo, or the page has moved.`, "hub-desc"));
+  addTries(root, suggest(""));
+  return root;
+}
+
+function addTries(root: HTMLElement, tries: Project[]) {
+  if (!tries.length) return;
+  const list = el("ul", "", "pp-try");
+  for (const p of tries) {
+    const li = el("li");
+    add(li, navLink(p.name, toProjectPath(p.name), "hs-btn hub-btn hub-btn--alt"));
+    add(list, li);
+  }
+  const box = el("div", "", "pp-tries");
+  add(box, el("h2", "Try One of These", "micro"), list);
+  add(root, box);
+}
+
 function notFound(name: string) {
   const root = el("div", "", "pp");
   const msg = projState === "ok" ? `No project named “${name}”.` : projState === "loading" ? "Loading…" : projState === "empty" ? NODATA : projBusy ? BUSY : "couldn't load";
@@ -118,18 +141,7 @@ function notFound(name: string) {
     b.addEventListener("click", () => { b.disabled = true; root.setAttribute("aria-busy", "true"); void Promise.resolve(again()).finally(() => { b.disabled = false; root.removeAttribute("aria-busy"); }); });
     add(root, b);
   }
-  const tries = projState === "ok" ? suggest(name) : [];
-  if (tries.length) {
-    const list = el("ul", "", "pp-try");
-    for (const p of tries) {
-      const li = el("li");
-      add(li, navLink(p.name, toProjectPath(p.name), "hs-btn hub-btn hub-btn--alt"));
-      add(list, li);
-    }
-    const box = el("div", "", "pp-tries");
-    add(box, el("h2", "Try One of These", "micro"), list);
-    add(root, box);
-  }
+  if (projState === "ok") addTries(root, suggest(name));
   return root;
 }
 
@@ -248,6 +260,25 @@ function paintWeek() {
   scrollTo(0, 0);
 }
 
+/** An address the hub doesn't have. The projects to try come in once they have loaded. */
+function paintLost() {
+  const root = pp(), path = location.pathname;
+  document.body.dataset.view = "project";
+  root.hidden = false;
+  const key = String(Math.min(ps.length, 4));
+  if (shown === path && key === pageKey) return;
+  const fresh = shown !== path, hadFocus = root.contains(document.activeElement);
+  shown = path;
+  pageKey = key;
+  root.removeAttribute("aria-busy");
+  root.replaceChildren(lostPage(path));
+  if (fresh || hadFocus) root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  if (!fresh) return;
+  head(`Not found · ${TITLE}`, DESC);
+  live.textContent = "Page not found";
+  scrollTo(0, 0);
+}
+
 /** List (with the pane when /p/<name> on desktop) or the project page, from the current path. */
 export function renderRoute() {
   const legacy = parseUrl("", location.hash).p; // old #p/<name> links
@@ -261,6 +292,7 @@ export function renderRoute() {
     return;
   }
   closePane();
+  if (name === null && !isHomePath(location.pathname)) return paintLost();
   if (name === null) {
     document.body.removeAttribute("data-view");
     pp().hidden = true;

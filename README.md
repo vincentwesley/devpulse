@@ -30,7 +30,7 @@ npm run typecheck && npm test && npm run build
 ## Deploy
 **Migrate remote BEFORE deploy**: `npm run db:migrate:remote`, then `npx wrangler deploy`. New code reads columns/tables that only exist after the migration (e.g. 0005 showcase columns, 0008 stage columns); deploying first breaks `/api/projects`.
 
-`npx wrangler deploy` runs `npm run build` first (the `build` command in `wrangler.jsonc`), so `dist/` is always fresh; there's no separate build step to remember. Deploys are by hand: if Cloudflare's Git builds are connected to this repo, a push to `master` would deploy on its own, before any migration, so keep them off (Workers & Pages > devpulse > Settings > Builds).
+`npx wrangler deploy` runs `npm run build` first (the `build` command in `wrangler.jsonc`), so `dist/` is always fresh; there's no separate build step to remember. Deploys are by hand until Cloudflare's Git builds are connected (Workers & Pages > devpulse > Settings > Builds > Connect: branch `master`, build command empty, deploy command `npx wrangler deploy`); from then on every merge into `master` deploys by itself. A Git build never runs a migration, so a pull request with a new file in `migrations/` says so on its first line, and that migration runs before the merge. Going back after a bad deploy: [docs/HOW-IT-UPDATES.md](docs/HOW-IT-UPDATES.md#going-back-to-the-last-good-version).
 
 ## Secrets and network calls
 Worker secrets (never committed; see `.dev.vars.example`):

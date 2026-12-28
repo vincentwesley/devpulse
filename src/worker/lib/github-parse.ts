@@ -221,9 +221,28 @@ export function parseShowcase(text: string): Showcase {
 const MAX_README = 8 * 1024, EXCERPT = 1200, BULLETS = 6, PARAS = 2;
 const STRIP = /[\x00-\x08\x0B-\x1F\x7F\u202A-\u202E\u2066-\u2069]/g; // control and bidi characters, never in an excerpt
 /** README markdown -> plain-text excerpt (<=1200 chars): first paragraphs + up to 6 bullets, no markup, badges, images, HTML or code. Null if nothing usable. */
+// HTML character references a README writes ("&nbsp;", "&mu;", "&#8212;"): after the tags are gone, the hub shows text, so it
+// shows the character. A name not listed here stays as written. Decoded text is only ever set as textContent (web/detail.ts).
+const ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "",
+  middot: "·", bull: "•", hellip: "…", mdash: "—", ndash: "–", minus: "−", times: "×", divide: "÷", plusmn: "±",
+  deg: "°", micro: "µ", copy: "©", reg: "®", trade: "™", sect: "§", para: "¶", laquo: "«", raquo: "»",
+  lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔",
+  le: "≤", ge: "≥", ne: "≠", asymp: "≈", infin: "∞", check: "✓", hearts: "♥", star: "☆",
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", pi: "π", rho: "ρ",
+  sigma: "σ", tau: "τ", phi: "φ", omega: "ω", Delta: "Δ", Sigma: "Σ", Omega: "Ω",
+};
+export function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,8});/gi, (m, e: string) => {
+    if (e[0] !== "#") return ENTITIES[e] ?? m;
+    const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m;
+  });
+}
+
 export function readmeExcerpt(md: string | null | undefined): string | null {
   if (!md) return null;
-  const lines = md.slice(0, MAX_README).replace(/<!--[\s\S]*?-->/g, "\n").replace(/<[^>]*>/g, "").split(/\r?\n/);
+  const lines = decodeEntities(md.slice(0, MAX_README).replace(/<!--[\s\S]*?-->/g, "\n").replace(/<[^>]*>/g, "")).split(/\r?\n/);
   const blocks: string[] = [];
   // `kept` is never more than the length of the excerpt the blocks so far make (each block counted after the same cleanup
   // and trim as the result, one character per gap between blocks). Once it passes EXCERPT, or no paragraph or bullet slot is
@@ -259,7 +278,9 @@ const LEAD_MIN = 20, LEAD_MAX = 200;
 /** The first real paragraph of a stored README excerpt, for a project with no tagline and no GitHub description: one line, at most
  *  200 characters (cut at a word). Bullets and one-word lines don't count. Null when there is none. */
 export function readmeLead(excerpt: string | null | undefined): string | null {
-  const p = (excerpt ?? "").split(/\n+/).map((l) => l.trim()).find((l) => l.length >= LEAD_MIN && !l.startsWith("- "));
+  // A row of links ("Website · Projects · Résumé · LinkedIn") is a menu, not a sentence about the project.
+  const menu = (l: string) => { const parts = l.split(/\s*[·•|]\s*/).filter(Boolean); return parts.length >= 3 && parts.every((x) => x.split(" ").length <= 3); };
+  const p = (excerpt ?? "").split(/\n+/).map((l) => l.trim()).find((l) => l.length >= LEAD_MIN && !l.startsWith("- ") && !menu(l));
   if (!p) return null;
   if (p.length <= LEAD_MAX) return p;
   const cut = p.slice(0, LEAD_MAX - 1), sp = cut.lastIndexOf(" ");

@@ -28,7 +28,7 @@ The 00:30 and Monday 01:00 runs do only that one job, because the free plan limi
 
 - **Public repos you own, not forks**, newest push first, up to 100 (`src/worker/github.ts:27` [REPOS_QUERY], `src/worker/config.ts:2` [MAX_REPOS]): name, description, website, topics, stars, dates, languages, latest release, licence, CI result and the ten newest commits on the default branch.
 - **Four files, by exact name, from the default branch** (`src/worker/github.ts:48` [FILES]): `.devpulse.json`, `README.md`, `docs/next-session.md`, and `docs/prompts/next-session.md` only when a repo has no `docs/next-session.md` (`src/worker/github.ts:54` [wantedFiles]). Files over 8 KB, 32 KB and 32 KB are skipped (`src/worker/lib/github-parse.ts:6`, `src/worker/config.ts:9`). They are read for the 50 most recently pushed repos (`src/worker/config.ts:8` [BLOBS_MAX]).
-- **Private repos**: how many there are, their languages, and commit and line totals, all added together. Their files are never read and nothing that names one is stored (`src/worker/github.ts:38` [PRIV_QUERY], `src/worker/lib/github-parse.ts:302` [PrivAgg]).
+- **Private repos**: how many there are, their languages, and commit and line totals, all added together. Their files are never read and nothing that names one is stored (`src/worker/github.ts:38` [PRIV_QUERY], `src/worker/lib/github-parse.ts:323` [PrivAgg]).
 
 A branch or an open pull request changes nothing on the hub. Only what is merged to the default branch counts.
 
@@ -48,16 +48,16 @@ Optional. Anything invalid is dropped, never guessed (`src/worker/lib/github-par
 
 | Field | Feeds | Without it |
 |---|---|---|
-| `showcase.tagline` | The one-line blurb | The GitHub description, else the README's first paragraph (`src/worker/lib/github-parse.ts:261` [readmeLead]) |
+| `showcase.tagline` | The one-line blurb | The GitHub description, else the README's first paragraph (`src/worker/lib/github-parse.ts:280` [readmeLead]) |
 | `showcase.image` | The cover picture | The first picture the README shows from its own repo (`src/worker/lib/github-parse.ts:148` [readmeImage]) |
-| `showcase.site` | Live link, uptime and Lighthouse, only when GitHub's "Website" field is empty (`src/worker/lib/github-parse.ts:358` [homepage]) | No live link, so no checks |
+| `showcase.site` | Live link, uptime and Lighthouse, only when GitHub's "Website" field is empty (`src/worker/lib/github-parse.ts:379` [homepage]) | No live link, so no checks |
 | `showcase.links` | Up to five extra links | None |
 | `showcase.featured` | The Featured tile | Not featured |
 | `deps` | Outside services whose status pages are shown with the project | None |
 
 ### `README.md`
 
-A plain-text excerpt for the project's page (`src/worker/lib/github-parse.ts:224` [readmeExcerpt]), and the fallback cover.
+A plain-text excerpt for the project's page (`src/worker/lib/github-parse.ts:243` [readmeExcerpt]), and the fallback cover.
 
 ## Tiers: the one thing kept by hand
 
@@ -86,9 +86,9 @@ To look finished, all on the default branch:
 
 Archiving a repo, making it private or giving it the `devpulse-ignore` topic takes it off the hub at the next sync, its page, card and cover included. Renaming one keeps its history, and old links lead to the new name (`src/worker/github.ts:281` [renames], `src/worker/lib/alias.ts:4` [canonicalName]).
 
-`/api/health` names the public projects that miss 1, 2 or 3, those whose notes are over 14 days older than their newest commit, busy repos whose Status block and `.devpulse.json` both stayed the same for 60 days (`maybeStale`; the hub remembers the day it first saw each `.devpulse.json`, in meta `dp_since`, so the list starts filling 60 days after the deploy) and Building projects with no push for 90 days (`idleBuilding`) (`src/worker/lib/github-parse.ts:423` [hubGaps], `src/worker/config.ts:43` [STALE_STAGE_DAYS]).
+`/api/health` names the public projects that miss 1, 2 or 3, those whose notes are over 14 days older than their newest commit, busy repos whose Status block and `.devpulse.json` both stayed the same for 60 days (`maybeStale`; the hub remembers the day it first saw each `.devpulse.json`, in meta `dp_since`, so the list starts filling 60 days after the deploy) and Building projects with no push for 90 days (`idleBuilding`) (`src/worker/lib/github-parse.ts:444` [hubGaps], `src/worker/config.ts:43` [STALE_STAGE_DAYS]).
 
-Its `files` list names the files the hub can't use as written, with the reason: a `.devpulse.json` that isn't valid, notes without a readable Status line, or a file that is too big (`src/worker/lib/github-parse.ts:444` [fileProblems]).
+Its `files` list names the files the hub can't use as written, with the reason: a `.devpulse.json` that isn't valid, notes without a readable Status line, or a file that is too big (`src/worker/lib/github-parse.ts:465` [fileProblems]).
 
 ## Before a deploy: the upgrade check
 

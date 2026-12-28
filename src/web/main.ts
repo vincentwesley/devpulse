@@ -28,6 +28,13 @@ function setTheme(t: "dark" | "light", save = false) {
   if (save) try { localStorage.setItem("theme", t); } catch {}
 }
 setTheme(root.dataset.theme === "light" ? "light" : "dark"); // theme-init.js already set it before paint
+// Back / Forward can show this page from the browser's memory (the back/forward cache) exactly as it was left, so a theme
+// or logo size chosen on another page meanwhile would not show here. Note the look when leaving; if it changed by the time
+// the page comes back from memory, load it fresh.
+const look = () => { try { return `${localStorage.getItem("theme")}|${localStorage.getItem("logo-form")}`; } catch { return ""; } };
+let leftWith = look();
+addEventListener("pagehide", () => { leftWith = look(); });
+addEventListener("pageshow", (e) => { if (e.persisted && look() !== leftWith) location.reload(); });
 // Real users get a short cross-fade between themes (View Transitions); tests, screenshots and reduced motion switch at once.
 const fade = (go: () => void) => (root.dataset.reveal !== undefined && "startViewTransition" in document && !matchMedia("(prefers-reduced-motion: reduce)").matches ? document.startViewTransition(go) : go());
 btn.addEventListener("click", () => fade(() => setTheme(root.dataset.theme === "light" ? "dark" : "light", true)));

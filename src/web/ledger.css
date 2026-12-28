@@ -208,3 +208,12 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
 /* search matches in the list, board and timeline */
 mark.hl { color: inherit; background: color-mix(in srgb, var(--accent) 32%, transparent); box-shadow: 0 1px 0 var(--accent); }
 @media (forced-colors: active) { mark.hl { background: Mark; color: MarkText; } }
+
+/* Very large text on a phone (under 19rem of width: about 120% text and up at 360px). The view chips wrap, and each
+   project row puts its CI badge, last push and uptime under the name, one per line, so nothing runs past the screen. */
+@media (max-width: 18.99rem) {
+  .lg-views { flex-wrap: wrap; }
+  .lg-table tr.proj { grid-template-columns: 1.5rem minmax(0, 1fr); }
+  .lg-table tr.proj .c-ci, .lg-table tr.proj .c-push, .lg-table tr.proj .c-up { grid-column: 2; grid-row: auto; white-space: normal; }
+  .lg-name { overflow-wrap: anywhere; line-height: 1.3; padding-block: var(--s2); }
+}

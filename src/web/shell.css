@@ -135,3 +135,14 @@ main > section[hidden] { display: none; }
 .nojs-list a { font-weight: 600; }
 .nojs-stage { margin-left: var(--s2); font: 400 var(--fs-micro)/1.2 var(--font-label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); }
 .nojs-list p { margin: var(--s2) 0 0; overflow-wrap: anywhere; }
+
+/* Very large text on a phone (under 19rem of width: about 120% text and up at 360px). The header's status no longer fits
+   beside the name and was cut to "1…": it takes its own line in full, and the header scrolls away with the page rather
+   than covering a third of the screen. A long single word (a tile title) breaks instead of running past the edge. */
+@media (max-width: 18.99rem) {
+  .top { position: relative; }
+  .top__row { flex-wrap: wrap; padding-block: var(--s2); }
+  .verdict { order: 1; flex: 1 1 100%; min-height: 44px; }
+  .verdict__t { white-space: normal; text-overflow: clip; line-height: 1.15; }
+  :where(h1, h2, h3, p, li, a, button, label) { overflow-wrap: anywhere; }
+}

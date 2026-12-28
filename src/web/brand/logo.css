@@ -200,3 +200,8 @@ html[data-logo="long"] .studio-signoff .brand-logo {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* Very large text on a phone (under 19rem of width): the three sizes wrap instead of running past the screen. */
+@media (max-width: 18.99rem) {
+  .studio-signoff .logo-pick { flex-wrap: wrap; border-radius: 1.5rem; }
+}

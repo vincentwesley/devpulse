@@ -118,6 +118,8 @@
 .wk .bar { fill: var(--accent); }
 .wk-col { cursor: pointer; outline: none; }
 .wk-col:focus-visible .bar { stroke: var(--focus); stroke-width: 2; }
+/* a day with no commits has a bar of height 0, which draws nothing: ring the whole column tile instead, as the hub chart does */
+.wk-col:focus-visible .hit { stroke: var(--focus); stroke-width: 2; }
 .wk text { font: 12px var(--font-data); fill: var(--fg-muted); text-anchor: middle; }
 @media (min-width: 900px) { .ct { grid-template-columns: minmax(0, 1fr) minmax(0, 19.25rem); gap: var(--s5); } }
 

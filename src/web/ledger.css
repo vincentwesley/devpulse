@@ -71,6 +71,8 @@ body[data-view="project"] #pp { min-height: 100vh; min-height: 100svh; align-con
 @media (pointer: coarse), (max-width: 768px) { .lg-sort { min-height: 44px; } }
 
 .lg-table { width: 100%; border-collapse: collapse; }
+/* the column headings stick under the page header: anything in a row that takes the focus stops below both, not under them */
+.lg-table tbody :is(a, button, input, select, [tabindex]) { scroll-margin-top: 3.5rem; }
 .lg-table th { position: sticky; top: var(--header-h); z-index: 2; padding: var(--s2) var(--s2); text-align: left; background: var(--bg); border-bottom: var(--rule-strong); font: 400 var(--fs-micro)/1.2 var(--font-label); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); white-space: nowrap; }
 .lg-sort { position: relative; display: inline-flex; align-items: center; gap: var(--s1); min-height: 32px; padding: 0 var(--s1); font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 0; cursor: pointer; }
 .lg-sort::after { content: ""; position: absolute; inset: -6px 0; } /* 44px hit area, same look */
@@ -179,7 +181,7 @@ th[aria-sort="descending"] .lg-sort .icon { transform: scaleY(-1); }
   .up-bar, .st__bars, .lang__bar, .lang__sw, .lg-dot, .ft__dot { forced-color-adjust: none; }
   /* The chart columns show focus with a stroke, which keeps its own light-blue colour here and fades on a white theme;
      the system highlight colour shows in every theme ("html" outranks the same rule in bento.css). */
-  html .wk-col:focus-visible .bar, html .hub-chart .wk-col:focus-visible .hit { stroke: Highlight; }
+  html .wk-col:focus-visible :is(.bar, .hit), html .hub-chart .wk-col:focus-visible .hit { stroke: Highlight; }
 }
 
 /* Since your last visit (this device only) */

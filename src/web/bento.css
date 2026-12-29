@@ -75,7 +75,7 @@
 .pulse__cell[data-s="wip"] .pulse__pix::before { content: var(--glyph-wip); color: var(--wip-fg); }
 .pulse__attn { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); margin: 0; padding: 0; list-style: none; font: 400 var(--fs-meta)/1.3 var(--font-data); }
 .pulse__attn li { padding-block: 12px; } /* room for the chip hit area */
-.pulse__chip { position: relative; display: inline-block; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
+.pulse__chip { position: relative; display: inline-block; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
 .pulse__chip::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
 .pulse__more { position: relative; padding: 2px var(--s2); font: inherit; color: var(--fg-muted); background: transparent; border: 1px dashed var(--border-strong); border-radius: 0; cursor: pointer; white-space: nowrap; }
 .pulse__more::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */

@@ -165,6 +165,60 @@ describe("rename", () => {
     for (const k of keys(raw)) expect(k).toEqual(["o/OLD"]);
   });
 
+  // Found by running thousands of made-up GitHub histories: the new "app" ended up with the old one's uptime, or lost its own.
+  describe("a repo takes a name another one had", () => {
+    const seed = (raw: any, name: string, id: string | null, up: number) => {
+      if (id) raw.exec(`INSERT INTO projects (repo,name,repo_id,updated_at) VALUES ('o/${name}','${name}','${id}','t')`);
+      raw.exec(`INSERT INTO daily_uptime VALUES ('o/${name}','2026-10-01',${up},100); INSERT INTO uptime_summary VALUES ('o/${name}',1,${up},'[]',1);
+        INSERT INTO commits_recent VALUES ('o/${name}','sha-${name}','m','a','2026-10-01T00:00:00Z','u')`);
+    };
+    const uptime = (raw: any) => Object.fromEntries(rows(raw, "SELECT project, up FROM daily_uptime WHERE project IN (SELECT repo FROM projects)").map((r: any) => [r.project, r.up]));
+    const shas = (raw: any, repo: string) => rows(raw, `SELECT sha FROM commits_recent WHERE repo='${repo}'`).map((r: any) => r.sha);
+    const bare = (id: string, name: string) => node(id, name, { defaultBranchRef: null }); // no commits of its own in GitHub's answer
+    const aliases = (raw: any) => rows(raw, "SELECT old_name, repo FROM repo_alias ORDER BY old_name");
+
+    it.each([["app first", ["OLD", "NEW"]], ["app-v2 first", ["NEW", "OLD"]]])("app -> app-old and app-v2 -> app between two syncs keep their own histories (%s)", async (_n, order) => {
+      const { env, raw } = mk();
+      seed(raw, "app", "OLD", 11); seed(raw, "app-v2", "NEW", 22);
+      stub();
+      world.nodes = order.map((id) => bare(id, id === "OLD" ? "app-old" : "app"));
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/app": 22, "o/app-old": 11 });
+      expect(shas(raw, "o/app")).toEqual(["sha-app-v2"]);
+      expect(shas(raw, "o/app-old")).toEqual(["sha-app"]);
+      expect(aliases(raw)).toEqual([{ old_name: "app-v2", repo: "o/app" }]); // "app" is a project of its own again, not an old name
+    });
+
+    it("a swap keeps both", async () => {
+      const { env, raw } = mk();
+      seed(raw, "a", "A", 11); seed(raw, "b", "B", 22);
+      stub();
+      world.nodes = [bare("A", "b"), bare("B", "a")];
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/a": 22, "o/b": 11 });
+      expect(aliases(raw)).toEqual([]);
+    });
+
+    it.each([["left at this sync", "GONE"], ["left days ago", null]])("the name of a repo that %s", async (_n, id) => {
+      const { env, raw } = mk();
+      seed(raw, "app", id, 11); seed(raw, "app-v2", "NEW", 22);
+      stub();
+      world.nodes = [bare("NEW", "app")];
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/app": 22 });
+      expect(shas(raw, "o/app")).toEqual(["sha-app-v2"]);
+    });
+
+    it("a new repo made under the name of one that went private doesn't show the private one's commits", async () => {
+      const { env, raw } = mk();
+      seed(raw, "app", "OLD", 11);
+      stub();
+      world.nodes = [bare("FRESH", "app")];
+      await syncGithub(env, at());
+      expect(shas(raw, "o/app")).not.toContain("sha-app");
+    });
+  });
+
   it("commit stored under a vanished repo name is healed by the next insert", async () => {
     const { env, raw } = mk();
     raw.exec("INSERT INTO commits_recent VALUES ('o/gone','sha1','m','a','2026-10-01T00:00:00Z','u')");

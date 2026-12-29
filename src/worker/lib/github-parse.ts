@@ -240,17 +240,23 @@ export function decodeEntities(s: string): string {
   });
 }
 
+// Tags go, but only what is a tag: "n < 20" is text, and so is the <id> in `/api/d/<id>/frames`. A "<" in inline code waits
+// behind a stand-in (a private-use character) until the tags are gone.
+const HELD = "\uE000";
+const untag = (md: string): string => md.replace(/<!--[\s\S]*?-->/g, "\n").replaceAll(HELD, "")
+  .replace(/`[^`\n]+`/g, (c) => c.replaceAll("<", HELD)).replace(/<\/?[a-z][^<>]*>/gi, "").replaceAll(HELD, "<");
+
 export function readmeExcerpt(md: string | null | undefined): string | null {
   if (!md) return null;
-  const lines = decodeEntities(md.slice(0, MAX_README).replace(/<!--[\s\S]*?-->/g, "\n").replace(/<[^>]*>/g, "")).split(/\r?\n/);
+  const lines = decodeEntities(untag(md.slice(0, MAX_README))).split(/\r?\n/);
   const blocks: string[] = [];
   // `kept` is never more than the length of the excerpt the blocks so far make (each block counted after the same cleanup
   // and trim as the result, one character per gap between blocks). Once it passes EXCERPT, or no paragraph or bullet slot is
   // left, later lines can't change the excerpt, so the loop stops there: the cron has 10 ms of CPU for every repo's files.
-  let para: string[] = [], paras = 0, bullets = 0, fence: string | null = null, kept = 0;
+  let para: string[] = [], bullet: string[] = [], paras = 0, bullets = 0, fence: string | null = null, kept = 0;
   const keep = (b: string) => { const n = b.replace(STRIP, "").trim().length; if (n) kept += (kept ? 1 : 0) + n; blocks.push(b); };
   // A paragraph with an unfilled template slot ("{{PROJECT}}", "Fill the {{ }} placeholders") is starter text, not the project's.
-  const flush = () => { if (para.length) { const t = para.join(" "); if (paras < PARAS && !/\{\{[^{}]*\}\}/.test(t)) { keep(t); paras++; } para = []; } };
+  const flush = () => { if (bullet.length) { if (bullets < BULLETS) { keep("- " + bullet.join(" ")); bullets++; } bullet = []; } if (para.length) { const t = para.join(" "); if (paras < PARAS && !/\{\{[^{}]*\}\}/.test(t)) { keep(t); paras++; } para = []; } };
   for (const raw of lines) {
     if ((paras >= PARAS && bullets >= BULLETS) || kept > EXCERPT) break;
     const f = /^\s*(```|~~~)/.exec(raw)?.[1];
@@ -264,8 +270,8 @@ export function readmeExcerpt(md: string | null | undefined): string | null {
     l = l.replace(/[`~]+|\*\*|__|(^|\s)[*_]+(?=\S)|(?<=\S)[*_]+(?=\s|$)/g, "$1").replace(/\s+/g, " ").trim();
     if (!l || /^[\s\p{P}\p{S}]*$/u.test(l)) continue; // emptied by stripping (badge/image-only line)
     const b = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw.trim().replace(/^>\s?/, ""));
-    if (b) { flush(); if (bullets < BULLETS) { keep("- " + l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); bullets++; } continue; }
-    para.push(l);
+    if (b) { flush(); bullet.push(l.replace(/^(?:[-*+]|\d+[.)])\s+/, "")); continue; }
+    (bullet.length ? bullet : para).push(l); // a line right under a bullet goes on with it
   }
   flush();
   // Document order; bullets stay on adjacent lines, everything else is blank-line separated.

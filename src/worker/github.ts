@@ -16,7 +16,11 @@ export async function gql<T>(env: Env, query: string, variables: object, timeout
   }
   if (!r.ok) throw (discard(r), new JobError(r.status === 401 ? "auth" : r.status === 403 || r.status === 429 ? "rate" : "http", `graphql ${r.status}`));
   noteExpiry(r);
-  const j = (await r.json()) as T & { errors?: { type?: string }[] };
+  let j: (T & { errors?: { type?: string }[] }) | null = null;
+  try { j = await r.json(); } catch (e) { // a cut or empty answer is GitHub's trouble, named as such in the job log
+    throw new JobError("http", (e as Error)?.name === "TimeoutError" || (e as Error)?.name === "AbortError" ? `graphql timeout ${timeoutMs / 1000}s` : "graphql unreadable answer");
+  }
+  if (!j || typeof j !== "object") throw new JobError("parse", "graphql: no data");
   if (Array.isArray(j.errors) && j.errors.length) throw new JobError(j.errors.some((e) => e?.type === "RATE_LIMITED") ? "rate" : "parse", "graphql errors"); // partial data must never drive deletes
   return j;
 }
@@ -93,7 +97,7 @@ export async function fetchFiles(env: Env, ask: BlobWant[]): Promise<Map<string,
 // Each file's result is kept with the git id it came from (meta 'files'); a file with the same id is not read again.
 // Bump FILES_PARSE when dpPart, rmPart or ntPart change, so every file is read again on the first sync after the deploy;
 // the daily 00:00 UTC sync reads every file anyway, so a missed bump costs at most a day.
-export const FILES_PARSE = 2; // 2: parts also say what is wrong with a file (/api/health `files`)
+export const FILES_PARSE = 3; // 2: parts also say what is wrong with a file (/api/health `files`); 3: README text keeps "n < 20" and whole bullets
 type PartKey = keyof FileParts;
 type CachedRepo = { v: number } & { [K in PartKey]?: { id: string; p: FileParts[K] } };
 export type FilesCache = Record<string, CachedRepo>;
@@ -280,6 +284,13 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   const idToRepo = new Map(prev.flatMap((p) => (p.repo_id ? [[p.repo_id, p.repo] as const] : [])));
   const renames = repos.flatMap((r) => { const old = r.repo_id ? idToRepo.get(r.repo_id) : undefined; return old && old !== r.full_name ? [{ old, to: r.full_name, name: r.name }] : []; });
   const bare = (full: string) => full.split("/").pop()!;
+  // A repo can take a name another one gave up, just now (app -> app-old, app-v2 -> app) or days ago when it left the hub. Moved straight
+  // there, their histories would mix. So whatever holds a name steps aside first; what a departed repo leaves there is pruned as an orphan.
+  const olds = new Set(renames.map((x) => x.old)), aside = (full: string) => `moving:${full}`;
+  const moves = [...olds, ...renames.map((x) => x.to).filter((n) => !olds.has(n))].map((n) => [n, aside(n)]).concat(renames.map((x) => [aside(x.old), x.to]));
+  // A different repo under the same name (the first was deleted or renamed out of sight and made private): its commits aren't this one's.
+  const moved = new Set(renames.map((x) => x.to));
+  const replaced = repos.filter((r) => r.repo_id && !moved.has(r.full_name) && prev.some((p) => p.repo === r.full_name && p.repo_id && p.repo_id !== r.repo_id)).map((r) => r.full_name);
 
   // A project row is written only when something in it changed (updated_at = when it last changed); projects that left the
   // list go by name (one bound JSON param, however many repos).
@@ -289,13 +300,14 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   const keep = new Set([...newest, ...repos.flatMap((r) => [...r.commits].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, COMMITS_PER_REPO))].map((c) => c.sha));
   const kept = (r: (typeof repos)[number]) => r.commits.filter((c) => keep.has(c.sha));
   await db.batch([
-    ...renames.flatMap((x) => [
-      ...RENAMED.map(([t, col]) => db.prepare(`UPDATE OR IGNORE ${t} SET ${col}=? WHERE ${col}=?`).bind(x.to, x.old)),
-      db.prepare("UPDATE repo_alias SET repo=? WHERE repo=?").bind(x.to, x.old), // chains: a -> b -> c
-      db.prepare("DELETE FROM repo_alias WHERE old_name=?").bind(x.name), // renamed back
-      // Case-only renames need no alias: lookups are case-insensitive.
-      ...(bare(x.old).toLowerCase() === x.name.toLowerCase() ? [] : [db.prepare("INSERT INTO repo_alias (old_name,repo) VALUES (?,?) ON CONFLICT(old_name) DO UPDATE SET repo=excluded.repo").bind(bare(x.old), x.to)]),
+    ...moves.flatMap(([from, to]) => [
+      ...RENAMED.map(([t, col]) => db.prepare(`UPDATE OR IGNORE ${t} SET ${col}=? WHERE ${col}=?`).bind(to, from)),
+      db.prepare("UPDATE repo_alias SET repo=? WHERE repo=?").bind(to, from), // chains: a -> b -> c
     ]),
+    // Case-only renames need no alias: lookups are case-insensitive.
+    ...renames.flatMap((x) => (bare(x.old).toLowerCase() === x.name.toLowerCase() ? [] : [db.prepare("INSERT INTO repo_alias (old_name,repo) VALUES (?,?) ON CONFLICT(old_name) DO UPDATE SET repo=excluded.repo").bind(bare(x.old), x.to)])),
+    ...renames.map((x) => db.prepare("DELETE FROM repo_alias WHERE old_name=?").bind(x.name)), // renamed back, or another repo's old name
+    ...(replaced.length ? [db.prepare("DELETE FROM commits_recent WHERE repo IN (SELECT value FROM json_each(?))").bind(JSON.stringify(replaced))] : []),
     ...repos.flatMap((r) => [
       db.prepare(
         "INSERT INTO projects (repo,name,url,topics,deps,description,language,stars,forks,created_at,pushed_at,release_tag,release_at,license,commit_count,ci_state,tagline,featured,cover_path,readme_excerpt,links_json,updated_at,repo_id,stage,stage_updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
@@ -316,7 +328,7 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     db.prepare("DELETE FROM projects WHERE repo NOT IN (SELECT value FROM json_each(?))").bind(JSON.stringify(repos.map((r) => r.full_name))),
     ...["commits_recent", "languages", "code_freq"].map((t) => db.prepare(`DELETE FROM ${t} WHERE repo NOT IN (SELECT repo FROM projects)`)),
     db.prepare("DELETE FROM commits_recent WHERE sha NOT IN (SELECT sha FROM commits_recent ORDER BY ts DESC LIMIT ?) AND sha NOT IN (SELECT sha FROM (SELECT sha, ROW_NUMBER() OVER (PARTITION BY repo ORDER BY ts DESC) AS rn FROM commits_recent) WHERE rn <= ?)").bind(COMMITS_KEPT, COMMITS_PER_REPO),
-    db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(await fingerprint(nodes)),
+    db.prepare("INSERT INTO meta (key,value) VALUES ('fp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(texts ? await fingerprint(nodes) : ""), // files call failed: the next 15-min check must sync again, not wait for the hour
     // Counts only (no names): /api/health tells the owner when public repos were left off (cap reached or repo list cut at MAX_REPO_PAGES).
     db.prepare("INSERT INTO meta (key,value) VALUES ('repo_cap',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value IS NOT excluded.value").bind(JSON.stringify({ shown: repos.length, eligible, truncated: more })),
     // Public projects whose hub entry is thin: /api/health lists them so a session can fill the gap at its source (public names only).

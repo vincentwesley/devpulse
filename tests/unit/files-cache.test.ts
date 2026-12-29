@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FILES_PARSE, planFiles, readFilesCache, syncGithub } from "../../src/worker/github";
+import { FILES_PARSE, githubTick, planFiles, readFilesCache, syncGithub } from "../../src/worker/github";
 import type { Env } from "../../src/worker/env";
 import { sqliteDb } from "./_sqlite";
 
@@ -110,5 +110,21 @@ describe("repo files cache", () => {
     const rm = { id: "x", p: { readme: "r", image: null } };
     expect(readFilesCache(JSON.stringify({ "o/a": { v: FILES_PARSE + 1, rm } }))).toEqual({}); // older parse rules: read again
     expect(readFilesCache(JSON.stringify({ "o/a": { v: FILES_PARSE, rm, dp: { id: "y", p: { deps: "no" } }, nt: { id: 3, p: {} } } }))).toEqual({ "o/a": { v: FILES_PARSE, rm } });
+  });
+
+  it("a files call that failed is asked again at the next 15-minute check, not only on the hour", async () => {
+    for (const k of Object.keys(files)) delete files[k];
+    set("gamma", { rm: "# G\n\nGamma text.\n", nt: "## Status\n- Status: Shipped\n" });
+    const { env, raw } = mk();
+    stub(true);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await githubTick(env, hour(3, 15), false); // a new repo, and GitHub gives its list but not its files
+    expect(shown(raw).gamma).toEqual({ tagline: null, readme: null, stage: null });
+    const asked = stub();
+    await githubTick(env, hour(3, 30), false); // nothing moved on GitHub since
+    expect(shown(raw).gamma).toEqual({ tagline: null, readme: "Gamma text.", stage: "Shipped" });
+    asked.length = 0;
+    await githubTick(env, hour(3, 45), false);
+    expect(asked).toEqual([]); // read once, then quiet again
   });
 });

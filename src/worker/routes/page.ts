@@ -44,6 +44,26 @@ export function noJsList(rows: NoJsRow[], own = false): string {
 }
 /** Puts `inner` where index.html marks the no-JavaScript list. A shell without the marker comes back unchanged. */
 export const injectNoJs = (html: string, inner: () => string): string => (html.includes("<!--nojs-projects-->") ? html.replace("<!--nojs-projects-->", inner) : html);
+// Browsers ask again each time (a page kept for minutes would name scripts a new deploy has replaced); only Cloudflare's edge keeps it.
+const HTML_CACHE = "public, max-age=0, s-maxage=300";
+
+/** The built page as it is, without a database read: for a bad day (database down, too many requests). The page itself then says
+ *  in plain words what it couldn't load, where a visitor would otherwise read `{"error":"internal error"}`. Never kept. */
+export async function plainPage(req: Request, env: Env, status: number, extra: Record<string, string> = {}): Promise<Response | null> {
+  try {
+    const page = await env.ASSETS.fetch(new Request(new URL("/", new URL(req.url).origin)));
+    if (!page.ok) return null;
+    const headers = new Headers(page.headers);
+    headers.delete("Content-Length"); headers.delete("ETag");
+    headers.set("Cache-Control", "no-store");
+    for (const [k, v] of Object.entries(extra)) headers.set(k, v);
+    return new Response(req.method === "HEAD" ? null : page.body, { status, headers });
+  } catch {
+    return null;
+  }
+}
+/** Addresses a person opens in a browser: their answer is a page, also when something fails. */
+export const isPage = (pathname: string) => pathname === "/" || pathname === "/week" || pathname.startsWith("/p/");
 const NOJS_SQL = "SELECT repo, name, tagline, description, stage, url, pushed_at FROM projects";
 
 /** GET / -> the SPA shell with the project list in its <noscript>, for visitors with JavaScript off (one D1 read, cached 5 min). */
@@ -53,7 +73,7 @@ async function home(req: Request, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(NOJS_SQL).all<NoJsRow>();
   const headers = new Headers(shell.headers);
   headers.delete("Content-Length"); headers.delete("ETag");
-  headers.set("Cache-Control", "public, max-age=300");
+  headers.set("Cache-Control", HTML_CACHE);
   return new Response(req.method === "HEAD" ? null : injectNoJs(await shell.text(), () => noJsList(results)), { status: 200, headers });
 }
 
@@ -64,7 +84,7 @@ async function week(req: Request, env: Env): Promise<Response> {
   if (!shell.ok) return json({ error: "not found" }, 404);
   const headers = new Headers(shell.headers);
   headers.delete("Content-Length"); headers.delete("ETag");
-  headers.set("Cache-Control", "public, max-age=300");
+  headers.set("Cache-Control", HTML_CACHE);
   const html = injectMeta(await shell.text(), { title: "This week · DevPulse", description: "What changed across the projects in the last seven days.", url: `${origin}/week`, image: `${origin}/og.png` });
   return new Response(req.method === "HEAD" ? null : html, { status: 200, headers });
 }
@@ -98,6 +118,6 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     image: `${origin}${p.cover_path ? `/img/${p.name}` : "/og.png"}`,
     ownImage: !!p.cover_path,
   });
-  headers.set("Cache-Control", "public, max-age=300");
+  headers.set("Cache-Control", HTML_CACHE);
   return new Response(req.method === "HEAD" ? null : html, { status: 200, headers });
 }

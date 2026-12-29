@@ -17,7 +17,7 @@ describe("no JavaScript", () => {
   it("the home page lists every project in the hub's own order, with its stage, line and links", async () => {
     const r = await get(env([row("zeta-untiered", { pushed_at: "2026-12-24T00:00:00Z" }), row("devpulse", { url: "https://devpulse.vwesley.workers.dev", stage: "In review" }), row("mosspdf", { tagline: "PDF tools that never upload" })]), "/");
     expect(r.status).toBe(200);
-    expect(r.headers.get("Cache-Control")).toBe("public, max-age=300");
+    expect(r.headers.get("Cache-Control")).toBe("public, max-age=0, s-maxage=300");
     const ns = noscript(await r.text());
     expect([...ns.matchAll(/<a href="\/p\/([^"]+)">/g)].map((m) => m[1])).toEqual(["mosspdf", "devpulse", "zeta-untiered"]); // tier 1, tier 2, untiered
     expect(ns).toContain('<span class="nojs-stage">In review</span>');

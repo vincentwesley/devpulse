@@ -67,7 +67,7 @@ describe("/p/<name> social tags", () => {
   it("keeps the page's own security headers, drops the stale length and ETag, caches 5 minutes", async () => {
     const r = await get(env({ "FROM projects": [row] }), "/p/alpha");
     expect([r.status, r.headers.get("Content-Security-Policy"), r.headers.get("ETag"), r.headers.get("Content-Length"), r.headers.get("Cache-Control")])
-      .toEqual([200, "default-src 'self'", null, null, "public, max-age=300"]);
+      .toEqual([200, "default-src 'self'", null, null, "public, max-age=0, s-maxage=300"]);
   });
   it("an unknown or malformed name gets the plain page with 404 and no-store; an old or differently-cased name redirects", async () => {
     for (const path of ["/p/nope", "/p/bad%20name", "/p/" + "a".repeat(101)]) {
@@ -82,7 +82,7 @@ describe("/p/<name> social tags", () => {
   });
   it("/week has its own title and preview, needs no database, and is cached 5 minutes", async () => {
     const r = await route(new Request("https://h/week"), env({}), "/week"), t = await r!.text();
-    expect([r!.status, r!.headers.get("Cache-Control")]).toEqual([200, "public, max-age=300"]);
+    expect([r!.status, r!.headers.get("Cache-Control")]).toEqual([200, "public, max-age=0, s-maxage=300"]);
     expect(t).toContain("<title>This week · DevPulse</title>");
     expect(t).toContain('<link rel="canonical" href="https://h/week">');
     expect(await (await route(new Request("https://h/week", { method: "HEAD" }), env({}), "/week"))!.text()).toBe("");

@@ -47,25 +47,40 @@ export const fmtDate = (s: string) => s.slice(0, 10);
 export interface Post { title: string; url: string; published: string }
 export interface Heat { days: { date: string; count: number }[] }
 
-async function get<T>(path: string, isEmpty: (d: T) => boolean): Promise<Res<T>> {
+/** An answer that never comes would hold up the whole page (and every later refresh), so it counts as failed after this long. */
+export const WAIT_MS = 15_000;
+/** `read` takes the parsed JSON and gives back the data, or null for an answer that isn't what this route sends: that is a failure
+ *  ("couldn't load", and a good answer from before stays), never "no data yet". */
+async function get<T>(path: string, read: (d: any) => T | null, isEmpty: (d: T) => boolean): Promise<Res<T>> {
   try {
-    const r = await fetch(path);
+    const r = await fetch(path, { signal: AbortSignal.timeout(WAIT_MS) });
     if (!r.ok) return r.status === 429 ? { state: "error", busy: true } : { state: "error" };
-    const data = (await r.json()) as T;
-    return data == null || isEmpty(data) ? { state: "empty" } : { state: "ok", data };
+    const data = read(await r.json());
+    return data === null ? { state: "error" } : isEmpty(data) ? { state: "empty" } : { state: "ok", data };
   } catch {
     return { state: "error" };
   }
 }
-const noItems = (a: unknown[]) => !Array.isArray(a) || a.length === 0;
+/** The list's items that have these text fields: one broken item is left out, a list of nothing but broken ones (or no list) is null. */
+function items<T>(a: unknown, ...text: (keyof T & string)[]): T[] | null {
+  if (!Array.isArray(a)) return null;
+  const good = a.filter((x) => x !== null && typeof x === "object" && text.every((k) => typeof x[k] === "string"));
+  return good.length || !a.length ? good : null;
+}
+const none = (a: unknown[]) => a.length === 0;
+/** An object whose list is under `key`. */
+const within = <T extends object>(d: any, key: keyof T & string, list: unknown[] | null): T | null => (list ? { ...d, [key]: list } : null);
 
-export const getProjects = () => get<Project[]>("/api/projects", noItems);
-export const getCommits = () => get<Commit[]>("/api/commits", noItems);
-export const getPosts = () => get<Post[]>("/api/posts", noItems);
-export const getStats = () => get<Stats>("/api/stats", (s) => !s.totals?.repos);
-export const getLanguages = () => get<Languages>("/api/languages", (l) => noItems(l.all));
-export const getStatus = () => get<Status>("/api/status", (s) => noItems(s.sites));
-export const getHeatmap = () => get<Heat>("/api/heatmap", (h) => noItems(h.days));
+export const getProjects = () => get<Project[]>("/api/projects", (d) => items<Project>(d, "repo", "name"), none);
+export const getCommits = () => get<Commit[]>("/api/commits", (d) => items<Commit>(d, "repo", "sha", "message", "ts", "url"), none);
+export const getPosts = () => get<Post[]>("/api/posts", (d) => items<Post>(d, "title", "url", "published"), none);
+export const getStats = () => get<Stats>("/api/stats", (d) => (d?.totals && (d.streak || !d.totals.repos) ? d : null), (s) => !s.totals.repos);
+export const getLanguages = () => get<Languages>("/api/languages", (d) => within<Languages>(d, "all", items<Language>(d?.all, "lang")), (l) => none(l.all));
+export const getStatus = () => get<Status>("/api/status", (d) => {
+  const sites = items<SiteStatus>(d?.sites, "name", "repo", "url")?.filter((s) => Array.isArray(s.days));
+  return within<Status>({ ...d, incidents: items<Incident>(d?.incidents ?? [], "name", "start") ?? [] }, "sites", sites ?? null);
+}, (s) => none(s.sites));
+export const getHeatmap = () => get<Heat>("/api/heatmap", (d) => within<Heat>(d, "days", items<Heat["days"][number]>(d?.days, "date")), (h) => none(h.days));
 
 /** Create an element with text (textContent only) and optional class / attrs. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "", attrs: Record<string, string> = {}) {
@@ -91,10 +106,12 @@ export const link = (text: string, href: string, cls = "") =>
 /** Replace the section body (everything after the h2) with the built node, or the empty/error message. */
 export function show<T>(sectionId: string, res: Res<T>, build: (d: T) => HTMLElement) {
   const sec = document.getElementById(sectionId)!;
+  // Built before the old content goes: an answer the section can't draw counts as failed, and never leaves it blank.
+  let b: HTMLElement | null = null;
+  if (res.state === "ok") try { b = build(res.data); } catch (e) { console.error(`${sectionId}:`, e); res = { state: "error" }; }
   if (res.state === "error" && sec.querySelector(":scope > .body:not(.skel)")) return; // a failed background refresh keeps the good data
   sec.querySelectorAll(":scope > .body, :scope > .empty").forEach((e) => e.remove());
-  if (res.state === "ok") {
-    const b = build(res.data);
+  if (b) {
     b.classList.add("body");
     add(sec, b);
   } else {

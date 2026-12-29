@@ -11,7 +11,7 @@ import { renderProjects, showFailing } from "./projects";
 import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
-import { settle, updatedAgo } from "./ui";
+import { partFailed, settle, updatedAgo } from "./ui";
 import { WEEK_PATH } from "./urlstate";
 
 document.documentElement.classList.remove("no-js"); // logo-init.js does this before paint; this covers a failed load of that file
@@ -48,17 +48,17 @@ const loadPalette = () => (palMod ??= import("./palette").then((m) => {
   m.initPalette(); // adds its own shortcut listener...
   document.removeEventListener("keydown", early); // ...so the stub goes away
   return m;
-}));
+}, (e) => { palMod = undefined; throw e; })); // the next use asks again
 const typing = (t: EventTarget | null) => t instanceof Element && !!t.closest("input, textarea, select, [contenteditable]") && !t.closest("dialog:not([open])");
 function early(e: KeyboardEvent) { // same triggers as palette.ts initPalette
   const k = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k";
   const s = !(e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) && (e.key === "/" || e.key === "?") && !document.querySelector("dialog[open]");
   if (!k && !s) return;
   e.preventDefault();
-  loadPalette().then((m) => m.openPalette(s && e.key === "?"));
+  loadPalette().then((m) => m.openPalette(s && e.key === "?")).catch(partFailed);
 }
 document.addEventListener("keydown", early);
-kbd.addEventListener("click", () => loadPalette().then((m) => m.openPalette()));
+kbd.addEventListener("click", () => loadPalette().then((m) => m.openPalette()).catch(partFailed));
 const idle = (f: () => unknown) => ("requestIdleCallback" in window ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 2000));
 
 if (!navigator.webdriver) root.dataset.reveal = ""; // scroll reveal for real users only
@@ -89,22 +89,32 @@ const done = <T>(id: string, p: Promise<T>, render: (r: T) => void) =>
 
 // ---- bad days: a failed refresh keeps the last good answers (never a blank page) and says how old they are ----
 const good: { projects?: Res<Project[]>; status?: Res<Status>; stats?: Res<Stats> } = {};
-let goodAt = 0, failed = false, swSaved = false;
+let goodAt = 0, failed = false, swSaved = false, late = false, part = false;
+const LATE_MS = 6000; // first load only: after this the page says it is still waiting
 const offMsg = document.createElement("span");
 const tryNow = document.createElement("button");
 tryNow.type = "button";
 tryNow.className = "offline__btn";
 tryNow.textContent = "Try now";
 tryNow.addEventListener("click", () => { tryNow.disabled = true; refresh(true).finally(() => { tryNow.disabled = false; }); });
-/** One line under the header: offline, the API failing after a good load, or the service worker answering from its copy. */
+const reload = document.createElement("button");
+reload.type = "button";
+reload.className = "offline__btn";
+reload.textContent = "Reload page";
+reload.addEventListener("click", () => location.reload());
+addEventListener("hub:part", () => { part = true; syncNote(); });
+/** One line under the header: offline, a part of the page missing, the API failing after a good load, a slow first load, or the
+ *  service worker answering from its copy. */
 function syncNote() {
   const mins = Math.max(1, Math.round((Date.now() - goodAt) / 6e4));
-  const text = !navigator.onLine ? "Offline: showing saved data."
+  const text = !navigator.onLine ? (goodAt ? "Offline: showing saved data." : "You're offline.")
+    : part ? "A part of this page didn't load. The hub may have just been updated."
     : failed ? `Couldn't reach the hub just now, so you're seeing what loaded ${mins} minute${mins === 1 ? "" : "s"} ago.`
+    : late ? "The hub is taking longer than usual to answer. Still waiting…"
     : swSaved ? "The hub isn't answering, so this is data saved on this device." : "";
   offMsg.textContent = text;
-  const btn = failed && navigator.onLine;
-  if (!offMsg.isConnected || btn !== tryNow.isConnected) offline.replaceChildren(offMsg, ...(btn ? [tryNow] : []));
+  const btn = !navigator.onLine ? null : part ? reload : failed ? tryNow : null;
+  if (!offMsg.isConnected || (offMsg.nextSibling ?? null) !== btn) offline.replaceChildren(offMsg, ...(btn ? [btn] : []));
   offline.hidden = !text;
 }
 const hold = <K extends keyof typeof good>(k: K, r: NonNullable<(typeof good)[K]>): NonNullable<(typeof good)[K]> => {
@@ -117,6 +127,7 @@ const run = async (slow: boolean) => {
   lastFast = Date.now();
   failed = false;
   swSaved = false;
+  const wait = goodAt ? 0 : window.setTimeout(() => { late = true; syncNote(); }, LATE_MS);
   const keep = <K extends keyof typeof last>(key: K, f: () => Promise<(typeof last)[K]>) =>
     slow ? f().then((r) => (last[key] = r)) : Promise.resolve(last[key]);
   // Projects, status and stats move every 15 min server-side; the rest hourly.
@@ -143,6 +154,8 @@ const run = async (slow: boolean) => {
   ];
   if (slow) lastSlow = Date.now();
   await Promise.all(jobs);
+  clearTimeout(wait);
+  late = false;
   syncNote();
 };
 // One refresh at a time. A call during a run is remembered (slow wins) and re-runs afterwards, so Retry is never dropped.
@@ -170,9 +183,9 @@ renderRoute(); // /p/<name> direct load: show the page shell now, content once d
 refresh(true).then(() => {
   document.body.dataset.loaded = "1";
   // Lazy chunks arrive once the page is quiet, one after another: motion (enhancement), then detail (so opening a row is instant and offline works).
-  idle(() => import("./motion").then((m) => m.initMotion(document.querySelector("main")!)).then(() => idle(() => { import("./detail"); })));
+  idle(() => import("./motion").then((m) => m.initMotion(document.querySelector("main")!)).then(() => idle(() => { import("./detail").catch(() => {}); })).catch(() => {}));
 });
-loadPalette(); // small chunk, requested alongside the data so the first shortcut press finds it ready
+loadPalette().catch(() => {}); // small chunk, requested alongside the data so the first shortcut press finds it ready
 // One timer decides fast vs slow refresh, from timestamps.
 setInterval(() => {
   tickUpdated();

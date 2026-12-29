@@ -12,7 +12,7 @@ import status from "./fixtures/status.json" with { type: "json" };
 test.use({ serviceWorkers: "block" });
 
 const bodies: Record<string, unknown> = { projects, heatmap, commits, posts, stats, languages, status };
-const empties: Record<string, unknown> = { projects: [], heatmap: { days: [] }, stats: {}, languages: { all: [] } };
+const empties: Record<string, unknown> = { projects: [], heatmap: { days: [] }, stats: { totals: { repos: 0 } }, languages: { all: [] } };
 const TILES = ["featured", "pulse", "contrib", "totals", "langs"];
 async function open(page: Page, over: Record<string, unknown> = {}, fail: string[] = []) {
   await page.unroute("**/api/*").catch(() => {});

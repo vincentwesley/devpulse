@@ -69,6 +69,7 @@ main > section[hidden] { display: none; }
   @keyframes skel { from { opacity: 0.45; } to { opacity: 1; } }
 }
 .retry { margin-inline-start: 0.5rem; }
+.pp > .retry { justify-self: start; margin-inline-start: 0; }
 #ledger .skel { min-height: 51rem; }
 #status .skel { min-height: 12rem; }
 #activity .skel { min-height: 18rem; }
@@ -130,6 +131,7 @@ main > section[hidden] { display: none; }
 
 /* JavaScript off: no endless placeholders; the project list the Worker writes into <noscript> stands in (index.html, routes/page.ts). */
 .no-js [aria-busy="true"] { display: none; }
+.no-js .top__tools button { display: none; } /* theme and palette need the script */
 .nojs-note { margin: var(--s3) 0; color: var(--fg-muted); }
 .nojs-list { list-style: none; margin: 0; padding: 0; }
 .nojs-list li { padding: var(--s3) 0; border-bottom: var(--rule); }

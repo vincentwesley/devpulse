@@ -2,6 +2,7 @@ import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status
 import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
+import { partFailed } from "./ui";
 import { isHomePath, isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
 
 const TITLE = "DevPulse";
@@ -21,17 +22,22 @@ let paneName: string | null = null; // name rendered into #detail-pane (desktop)
 let paneKey = "";
 
 // The detail view (d3 chart, README, commit list) loads on first open; routing re-runs once it is in.
+// If its file doesn't come (the hub was updated while this page was open, or the network dropped), the page says so instead of
+// showing the placeholder for good; the next project opened asks again.
 let D: typeof import("./detail") | undefined;
 let loadingD = false;
+let lostAt: string | null = null; // the address whose part didn't load
+const lost = () => lostAt === location.pathname;
+const failedPart = () => { lostAt = location.pathname; partFailed(); renderRoute(); };
 const needDetail = () => {
-  if (!D && !loadingD) { loadingD = true; import("./detail").then((m) => { D = m; renderRoute(); }, () => { loadingD = false; }); }
+  if (!D && !loadingD && !lost()) { loadingD = true; import("./detail").then((m) => { D = m; lostAt = null; renderRoute(); }, () => { loadingD = false; failedPart(); }); }
   return D;
 };
 
 let W: typeof import("./week") | undefined;
 let loadingW = false;
 const needWeek = () => {
-  if (!W && !loadingW) { loadingW = true; import("./week").then((m) => { W = m; renderRoute(); }, () => { loadingW = false; }); }
+  if (!W && !loadingW && !lost()) { loadingW = true; import("./week").then((m) => { W = m; lostAt = null; renderRoute(); }, () => { loadingW = false; failedPart(); }); }
   return W;
 };
 
@@ -145,6 +151,16 @@ function notFound(name: string) {
   return root;
 }
 
+/** In place of a page or pane whose part didn't load. */
+function brokenPart(title: string, p?: Project) {
+  const root = el("div", "", "pp");
+  add(root, back(), el(p && wide() ? "h2" : "h1", title, "dt-title", { tabindex: "-1" }), el("p", "This page didn't load. Reload it to try again.", "hub-desc"));
+  const b = el("button", "Reload page", "hs-btn retry", { type: "button" });
+  b.addEventListener("click", () => location.reload());
+  add(root, b);
+  return root;
+}
+
 const meta = () => document.querySelector<HTMLMetaElement>('meta[name="description"]');
 function head(title: string, desc: string) {
   document.title = title;
@@ -173,6 +189,15 @@ function paintPane(name: string, p: Project | undefined) {
   if (!p && projState !== "loading") return closePane(); // loaded and gone (the caller shows the not-found page)
   // Still loading: open the pane with a placeholder now, so a direct /p/<name> load lays the list out beside it from
   // the first frame instead of shifting it when the data lands.
+  if (p && !needDetail() && lost()) {
+    if (paneName === name && paneKey === "lost") return;
+    paneName = name;
+    paneKey = "lost";
+    box.removeAttribute("aria-busy");
+    box.replaceChildren(brokenPart(name, p));
+    box.hidden = false;
+    return;
+  }
   if (!p || !needDetail()) {
     if (paneName === name) return;
     paneName = name;
@@ -208,13 +233,14 @@ function paintPage(name: string, p: Project | undefined) {
   root.hidden = false;
   // Already showing this project: redraw only when it changed, never under the reader. (pageKey "" means the page
   // showed "unavailable" or "not found"; a project that has loaded since takes the full path below.)
-  if (shown === name && p && pageKey !== "") {
+  if (shown === name && p && pageKey !== "" && pageKey !== "lost") {
     const key = keyOf(p);
     if (key === pageKey || root.contains(document.activeElement)) return;
     pageKey = key;
     root.replaceChildren(pageEl(p, D!));
     return;
   }
+  if (p && projState !== "loading" && !needDetail() && lost()) return paintBroken(name);
   if (projState === "loading" || (p && !needDetail())) {
     root.setAttribute("aria-busy", "true");
     if (shown === null) { const k = el("div", "", "skel body", { "aria-hidden": "true" }); add(k, el("i"), el("i"), el("i")); root.replaceChildren(back(), k); }
@@ -232,11 +258,22 @@ function paintPage(name: string, p: Project | undefined) {
   root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
 }
 
+function paintBroken(title: string) {
+  const root = pp();
+  if (shown === title && pageKey === "lost") return;
+  shown = title;
+  pageKey = "lost";
+  root.removeAttribute("aria-busy");
+  root.replaceChildren(brokenPart(title));
+  root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+}
+
 /** /week: the same full page on every width. `shown` holds the path, which no project name can be. */
 function paintWeek() {
   const root = pp();
   document.body.dataset.view = "project";
   root.hidden = false;
+  if (projState !== "loading" && !needWeek() && lost()) return paintBroken("This week");
   if (projState === "loading" || !needWeek()) {
     root.setAttribute("aria-busy", "true");
     if (shown !== "") { const k = el("div", "", "skel body", { "aria-hidden": "true" }); add(k, el("i"), el("i"), el("i")); root.replaceChildren(back(), k); }

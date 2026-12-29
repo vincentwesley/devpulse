@@ -16,21 +16,23 @@ const saved = (e) => {
   try { e.waitUntil(self.clients.matchAll().then((cs) => cs.forEach((c) => c.postMessage({ stale: true })))); } catch { /* the note is a nicety: never break the answer */ }
 };
 
-async function networkFirst(e, req, cacheName, key = req) {
+const WAIT_MS = 8000; // with a saved copy at hand, a server that hasn't answered by then counts as failing (the page gives up at 15 s)
+const bad = (res) => !res || res.status >= 500 || res.status === 429;
+/** Network first; when it fails, answers with an error or takes too long, the saved copy (and say so). `store`: keep good answers under `key`. */
+async function networkFirst(e, req, cacheName, key = req, store = true) {
   const cache = await caches.open(cacheName);
-  try {
-    const res = await fetch(req);
-    if (res.ok) e.waitUntil(cache.put(key, res.clone()).catch(() => {}));
-    else if (res.status >= 500 || res.status === 429) {
-      const hit = await cache.match(key);
-      if (hit) { saved(e); return hit; } // the server is failing: answer from the saved copy and say so
-    }
+  const net = fetch(req).then((res) => {
+    if (store && res.ok) e.waitUntil(cache.put(key, res.clone()).catch(() => {}));
     return res;
-  } catch {
-    const hit = await cache.match(key);
-    if (hit) { saved(e); return hit; }
-    return Response.error();
+  }).catch(() => null);
+  const hit = await cache.match(key);
+  const res = hit ? await Promise.race([net, new Promise((r) => setTimeout(r, WAIT_MS))]) : await net;
+  if (hit && bad(res)) {
+    e.waitUntil(net); // a late answer is still kept for the next visit
+    saved(e);
+    return hit;
   }
+  return res ?? Response.error();
 }
 
 // Cover images (/img/<name>?v=hash): cache-first keyed on the full URL incl. query, so a new ?v= misses and refetches; only only 200s, newest 30 kept.
@@ -52,7 +54,7 @@ self.addEventListener("fetch", (e) => {
   else if (u.pathname.startsWith("/assets/"))
     e.respondWith(caches.open(ASSETS).then(async (c) => (await c.match(r)) ?? fetch(r).then((res) => { if (res.ok) e.waitUntil(c.put(r, res.clone()).catch(() => {})); return res; })));
   else if (u.pathname.startsWith("/img/")) e.respondWith(imgFirst(e, r));
-  else if (r.mode === "navigate" && (u.pathname.startsWith("/p/") || u.pathname === "/week")) // project page, This week: network, offline falls back to the cached "/" shell (same app)
-    e.respondWith(fetch(r).catch(async () => (await (await caches.open(PAGE)).match("/")) ?? Response.error()));
+  else if (r.mode === "navigate" && (u.pathname.startsWith("/p/") || u.pathname === "/week")) // project page, This week: network, else the saved "/" shell (same app)
+    e.respondWith(networkFirst(e, r, PAGE, "/", false));
   else if (r.mode === "navigate" && u.pathname === "/") e.respondWith(networkFirst(e, r, PAGE, "/"));
 });

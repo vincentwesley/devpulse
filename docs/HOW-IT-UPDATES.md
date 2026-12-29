@@ -169,6 +169,7 @@ Most fixes happen in the project's own repo, not here, and show within 15 minute
 | Uptime checks stop | Up or down and the 30-day figure freeze | The same banner and email, after 45 minutes (`src/worker/lib/jobs.ts:54` [UPTIME_STALE_S]) |
 | Lighthouse calls fail | Old scores stay, or none show | `jobs.psi` in `/api/health` (`src/worker/psi.ts`) |
 | The blog feed fails | The old posts stay (`src/worker/posts.ts:11` [JobError]) | `jobs.posts` in `/api/health` |
+| The database doesn't answer | The hub still opens, says what couldn't load and offers Try again; a browser that has been here before shows its saved copy with a note (`src/worker/api.ts` [failure], `src/web/sw.js`) | `/api/health` shows an error instead of `"ok"` |
 | The cron stops altogether | Everything freezes | The banner still appears, because the page's health check works the ages out itself (`src/worker/lib/jobs.ts:69` [computeHealth]). No email: the cron sends those |
 | A merge to this repo is not deployed | The hub runs the old code | Nothing warns you. Cloudflare's Builds page for the Worker shows a failed build; without Git builds, deploys are by hand (README, "Deploy"), database update first |
 

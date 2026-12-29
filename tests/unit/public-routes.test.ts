@@ -30,7 +30,7 @@ describe("the README's public routes", () => {
     const r = await get(path.replace(":name", "alpha"));
     expect(r.status, path).toBe(200);
     expect(r.headers.get("Content-Type")).toMatch(TYPES[type]);
-    expect(r.headers.get("Cache-Control")).toBe(TTL[ttl]);
+    expect(r.headers.get("Cache-Control")).toBe(type === "HTML" ? TTL[ttl].replace("max-age=", "max-age=0, s-maxage=") : TTL[ttl]); // pages: kept at the edge, asked again by the browser
     if (type !== "JSON") return void (await r.text());
     const body = await r.json() as any, first = Array.isArray(body) ? body[0] : body;
     if (/^a list/.test(what)) expect(Array.isArray(body)).toBe(true);

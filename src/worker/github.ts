@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { BLOBS_MAX, BLOBS_TIMEOUT_MS, COMMITS_KEPT, COMMITS_PER_REPO, GQL_RETRY_DELAY_MS, GQL_TIMEOUT_MS, HEATMAP_DAYS, MAX_REPO_PAGES, MAX_REPOS, NOTES_MAX_BYTES, README_MAX_BYTES, REPO_PAGE } from "./config";
-import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapRepos, MAX_DEPS_FILE, fileProblems, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
+import { dpPart, extraFromParts, extraFromRow, extraFromText, HIDE_STAGES, ntPart, rmPart, type FileParts, hubGaps, mapCalendar, mapMonth, mapRepos, MAX_DEPS_FILE, fileProblems, noteCandidates, siteUrl, type CalendarResp, type Extra, type GqlRepo, type ReposResp, type StoredExtra } from "./lib/github-parse";
 import { errCode, errDetail, JobError, noteExpiry } from "./lib/jobs";
 import { discard } from "./lib/http";
 
@@ -158,7 +158,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Change check: same ordering and fields the fingerprint needs, none of the heavy ones (languages, README, history).
 const CHECK_REPOS = 100; // ponytail: fingerprint covers the 100 most recently pushed repos; the hourly full sync is the safety net for the rest
 const CHECK_QUERY = `query{viewer{repositories(first:${CHECK_REPOS},ownerAffiliations:OWNER,isFork:false,orderBy:{field:PUSHED_AT,direction:DESC}){nodes{id nameWithOwner pushedAt updatedAt isPrivate isArchived defaultBranchRef{target{...on Commit{statusCheckRollup{state}}}}}}}}`;
-const CAL_QUERY = "query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}";
+// The calendar, and the last 30 days' commits per repo for "Top 30d": the stored commits are only the newest few of each repo, so
+// counting those named the wrong project (28 of its commits, when another had 148).
+const CAL_QUERY = "query($login:String!,$from:DateTime!,$to:DateTime!,$month:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){contributionCalendar{weeks{contributionDays{date contributionCount}}}} month:contributionsCollection(from:$month,to:$to){commitContributionsByRepository(maxRepositories:100){repository{nameWithOwner isPrivate} contributions{totalCount}}}}}";
 
 // Multi-row inserts stay under D1's 100 bound-parameter cap: <=10 languages x4, <=10 commits x6.
 const rows = (n: number, w: number) => Array(n).fill(`(${Array(w).fill("?").join(",")})`).join(",");
@@ -347,13 +349,14 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ]),
   ]);
 
-  // (3) heatmap: daily at 00 UTC or when empty
-  const empty = !(await db.prepare("SELECT COUNT(*) AS n FROM commits_daily").first<{ n: number }>())?.n;
+  // (3) heatmap and the month's commits per repo: daily at 00 UTC, or when either was never stored
+  const empty = !(await db.prepare("SELECT (SELECT COUNT(*) FROM commits_daily) > 0 AND (SELECT COUNT(*) FROM meta WHERE key='month') > 0 AS n").first<{ n: number }>())?.n;
   if ((now.getUTCHours() === 0 && now.getUTCMinutes() === 0) || empty) {
     try {
       const from = new Date(now.getTime() - HEATMAP_DAYS * 864e5).toISOString();
-      const days = mapCalendar(await gql<CalendarResp>(env, CAL_QUERY, { login: env.GITHUB_OWNER, from, to: ts }));
-      if (days.length) await db.batch(days.map((d) => db.prepare("INSERT INTO commits_daily (date,count) VALUES (?,?) ON CONFLICT(date) DO UPDATE SET count=excluded.count").bind(d.date, d.count)));
+      const cal = await gql<CalendarResp>(env, CAL_QUERY, { login: env.GITHUB_OWNER, from, to: ts, month: new Date(now.getTime() - 30 * 864e5).toISOString() });
+      const month = db.prepare("INSERT INTO meta (key,value) VALUES ('month',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(mapMonth(cal)));
+      await db.batch([month, ...mapCalendar(cal).map((d) => db.prepare("INSERT INTO commits_daily (date,count) VALUES (?,?) ON CONFLICT(date) DO UPDATE SET count=excluded.count").bind(d.date, d.count))]);
     } catch (e) { console.warn("heatmap sync failed", (e as Error)?.name); }
   }
 }

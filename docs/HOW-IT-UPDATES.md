@@ -15,10 +15,10 @@ All times are UTC; Singapore is 8 hours ahead.
 
 | When | What runs | Where |
 |---|---|---|
-| Every 15 minutes | One small question to GitHub: did any repo's name, push date, settings or CI result change? Only then a full read | `src/worker/github.ts:177` [githubTick], `:167` [fingerprint] |
-| Every hour | The full read, changed or not, plus the latest blog posts | `src/worker/github.ts:195` [syncGithub], `src/worker/cron.ts:37` [syncPosts] |
+| Every 15 minutes | One small question to GitHub: did any repo's name, push date, settings or CI result change? Only then a full read | `src/worker/github.ts:179` [githubTick], `:169` [fingerprint] |
+| Every hour | The full read, changed or not, plus the latest blog posts | `src/worker/github.ts:197` [syncGithub], `src/worker/cron.ts:37` [syncPosts] |
 | Every 15 minutes | Open each live site once; a site that just failed is tried a second time before it counts as down | `src/worker/cron.ts:33` [runUptime], `src/worker/config.ts:16` |
-| 00:00 daily | Read every file again, refresh the contributions calendar, delete history older than 90 days | `src/worker/github.ts:239` [daily], `:355`, `src/worker/cron.ts:38` [pruneChecks], `src/worker/config.ts:30` [RETENTION_DAYS] |
+| 00:00 daily | Read every file again, refresh the contributions calendar and each repo's commits of the last 30 days ("Top 30d"), delete history older than 90 days | `src/worker/github.ts:241` [daily], `:357`, `src/worker/cron.ts:38` [pruneChecks], `src/worker/config.ts:30` [RETENTION_DAYS] |
 | 00:30 daily | Line counts | `src/worker/cron.ts:28` [syncLoc] |
 | Monday 01:00 | Lighthouse scores, up to 30 sites | `src/worker/cron.ts:29` [runPsi], `src/worker/config.ts:14` [MAX_SITES] |
 
@@ -84,7 +84,7 @@ To look finished, all on the default branch:
 4. The live address in GitHub's "Website" field, or `showcase.site`.
 5. A line in `src/web/tiers.ts` once the tracker gives it a tier (add its series too, word for word).
 
-Archiving a repo, making it private or giving it the `devpulse-ignore` topic takes it off the hub at the next sync, its page, card and cover included. Renaming one keeps its history (also when another project takes its old name), and old links lead to the new name (`src/worker/github.ts:285` [renames], `src/worker/lib/alias.ts:4` [canonicalName]).
+Archiving a repo, making it private or giving it the `devpulse-ignore` topic takes it off the hub at the next sync, its page, card and cover included. Renaming one keeps its history (also when another project takes its old name), and old links lead to the new name (`src/worker/github.ts:287` [renames], `src/worker/lib/alias.ts:4` [canonicalName]).
 
 `/api/health` names the public projects that miss 1, 2 or 3, those whose notes are over 14 days older than their newest commit, busy repos whose Status block and `.devpulse.json` both stayed the same for 60 days (`maybeStale`; the hub remembers the day it first saw each `.devpulse.json`, in meta `dp_since`, so the list starts filling 60 days after the deploy) and Building projects with no push for 90 days (`idleBuilding`) (`src/worker/lib/github-parse.ts:450` [hubGaps], `src/worker/config.ts:43` [STALE_STAGE_DAYS]).
 
@@ -164,8 +164,8 @@ Most fixes happen in the project's own repo, not here, and show within 15 minute
 | The work stays in an unmerged pull request | The hub shows the project as it is on the default branch | Nothing warns you |
 | Tiers change in the tracker only | The order of the list stays the old one | Nothing warns you |
 | The GitHub token expires | Everything from GitHub stays at its last good copy; uptime keeps running | `tokenExpires` in `/api/health` names the day; a banner and one email from 14 days before (`src/worker/lib/jobs.ts:54` [TOKEN_WARN_DAYS], `src/worker/alerts.ts:33` [TOKEN_WARN_DAYS]) |
-| GitHub is down, or a full read fails | The last good copy stays. Nothing is deleted on a failed or half-empty answer (`src/worker/github.ts:282` [answered]) | A "Last updated" banner after 3 hours, and one email (`src/worker/lib/jobs.ts:54` [GITHUB_STALE_S]) |
-| Only the file read fails | Stage, blurb, cover and links stay as they were; the rest updates, and the files are asked for again 15 minutes later (`src/worker/github.ts:243` [fetchFiles]) | Only the Worker's log |
+| GitHub is down, or a full read fails | The last good copy stays. Nothing is deleted on a failed or half-empty answer (`src/worker/github.ts:284` [answered]) | A "Last updated" banner after 3 hours, and one email (`src/worker/lib/jobs.ts:54` [GITHUB_STALE_S]) |
+| Only the file read fails | Stage, blurb, cover and links stay as they were; the rest updates, and the files are asked for again 15 minutes later (`src/worker/github.ts:245` [fetchFiles]) | Only the Worker's log |
 | Uptime checks stop | Up or down and the 30-day figure freeze | The same banner and email, after 45 minutes (`src/worker/lib/jobs.ts:54` [UPTIME_STALE_S]) |
 | Lighthouse calls fail | Old scores stay, or none show | `jobs.psi` in `/api/health` (`src/worker/psi.ts`) |
 | The blog feed fails | The old posts stay (`src/worker/posts.ts:11` [JobError]) | `jobs.posts` in `/api/health` |

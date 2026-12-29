@@ -63,11 +63,14 @@ export async function recordChecks(env: Env, checks: Check[], recheck?: Recheck)
   await db.batch([
     db.prepare("INSERT INTO checks (project, ts, ok, status, ms) SELECT json_extract(value,'$.p'), json_extract(value,'$.ts'), json_extract(value,'$.ok'), json_extract(value,'$.s'), json_extract(value,'$.ms') FROM json_each(?)").bind(rows),
     db.prepare("INSERT INTO daily_uptime (project, date, up, total) SELECT json_extract(value,'$.p'), ?, json_extract(value,'$.ok'), 1 FROM json_each(?) WHERE true ON CONFLICT(project, date) DO UPDATE SET up = up + excluded.up, total = total + 1").bind(date, rows),
-    db.prepare("UPDATE incidents SET end_ts = ? WHERE end_ts IS NULL AND project IN (SELECT value FROM json_each(?))").bind(t, closes),
+    // A site taken off its project while it was down (Website field cleared) isn't checked any more, so nothing would ever close its outage
+    // and the hub would keep asking for attention: it ends at its last check.
+    db.prepare("UPDATE incidents SET end_ts = CASE WHEN project IN (SELECT value FROM json_each(?2)) THEN ?1 ELSE COALESCE((SELECT s.updated_at FROM uptime_summary s WHERE s.project = incidents.project), ?1) END " +
+      "WHERE end_ts IS NULL AND (project IN (SELECT value FROM json_each(?2)) OR project IN (SELECT repo FROM projects WHERE url IS NULL))").bind(t, closes),
     db.prepare("INSERT INTO incidents (project, start_ts, end_ts, status) SELECT json_extract(value,'$.p'), json_extract(value,'$.ts'), NULL, json_extract(value,'$.s') FROM json_each(?)").bind(opens),
     db.prepare(
       "INSERT INTO uptime_summary (project, up, uptime30d, latency_json, updated_at) SELECT json_extract(value,'$.p'), json_extract(value,'$.ok'), " +
-        "(SELECT ROUND(100.0 * SUM(d.up) / SUM(d.total), 1) FROM daily_uptime d WHERE d.project = json_extract(value,'$.p') AND d.date >= ?), json_extract(value,'$.lat'), ? FROM json_each(?) WHERE true " +
+        "(SELECT (10000 * SUM(d.up) / SUM(d.total)) / 100.0 FROM daily_uptime d WHERE d.project = json_extract(value,'$.p') AND d.date >= ?), json_extract(value,'$.lat'), ? FROM json_each(?) WHERE true " +
         "ON CONFLICT(project) DO UPDATE SET up = excluded.up, uptime30d = excluded.uptime30d, latency_json = excluded.latency_json, updated_at = excluded.updated_at",
     ).bind(since, t, rows),
   ]);

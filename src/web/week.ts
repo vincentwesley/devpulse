@@ -8,7 +8,7 @@ import { toProjectPath } from "./urlstate";
 
 export const DAYS = 7;
 const KEPT = 5; // the hub stores five commits a project (COMMITS_PER_REPO in the worker), so five shown may mean more
-export interface Outage { start: string; end: string | null }
+export interface Outage { start: string; end: string | null; gone?: boolean }
 export interface Row { name: string; at: string; commits: Commit[]; more: boolean; pushed: boolean; release: string | null; releaseUrl: string; stage: string | null; stageDay: string | null; outages: Outage[] }
 export interface Week { from: string; to: string; rows: Row[]; quiet: number }
 
@@ -22,7 +22,7 @@ export function weekOf(ps: Project[], commits: Commit[], status: Status | null, 
     const cs = commitsFor(p, commits).filter((c) => inside(c.ts));
     const release = p.release && inside(p.release.at) ? p.release.tag : null;
     // A site that went down, came back, or is still down in these days.
-    const outages = (status?.incidents ?? []).filter((i) => i.name === p.name && time(i.start) <= now && (i.end === null || time(i.end) >= from)).map(({ start, end }) => ({ start, end }));
+    const outages = (status?.incidents ?? []).filter((i) => i.name === p.name && time(i.start) <= now && (i.end === null || time(i.end) >= from)).map(({ start, end }) => ({ start, end, ...(p.url ? {} : { gone: true }) }));
     const stageDay = p.stage && inside(p.stageUpdated) ? p.stageUpdated! : null, pushed = inside(p.pushedAt);
     if (!cs.length && !pushed && !release && !stageDay && !outages.length) continue;
     const at = [cs[0]?.ts, pushed ? p.pushedAt : null, release ? p.release!.at : null, stageDay, ...outages.map((o) => o.end ?? o.start)].filter((s): s is string => !!s).sort((a, b) => time(b) - time(a))[0];
@@ -38,7 +38,7 @@ export function lasted(ms: number): string {
   const m = Math.max(1, Math.round(ms / 6e4));
   return m < 90 ? plural(m, "minute") : m < 48 * 60 ? plural(Math.round(m / 60), "hour") : plural(Math.round(m / 1440), "day");
 }
-export const outageText = (o: Outage) => (o.end ? `Site was down for ${lasted(time(o.end) - time(o.start))} on ${day(o.start)}, back up now` : `Site is down since ${day(o.start)}`);
+export const outageText = (o: Outage) => (o.end ? `Site was down for ${lasted(time(o.end) - time(o.start))} on ${day(o.start)}${o.gone ? "" : ", back up now"}` : `Site is down since ${day(o.start)}`);
 
 /** One plain sentence on top: how many projects moved, releases, and sites that are down right now. */
 export function weekSummary(w: Week): string {

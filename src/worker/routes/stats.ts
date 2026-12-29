@@ -19,7 +19,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     const iso = (ms: number) => new Date(ms).toISOString();
     const [days, active, totals, priv, jobs, exp] = (await db.batch([
       db.prepare("SELECT date, count FROM commits_daily WHERE date >= ? ORDER BY date ASC").bind(iso(+now - HEATMAP_DAYS * 864e5).slice(0, 10)),
-      db.prepare("SELECT c.repo AS repo, p.name AS name, COUNT(*) AS commits FROM commits_recent c JOIN projects p ON p.repo = c.repo WHERE c.ts >= ? GROUP BY c.repo ORDER BY commits DESC, c.repo LIMIT 1").bind(iso(+now - 30 * 864e5)),
+      db.prepare("SELECT p.repo AS repo, p.name AS name, json_extract(j.value,'$[1]') AS commits FROM meta m, json_each(m.value) j JOIN projects p ON p.repo = json_extract(j.value,'$[0]') WHERE m.key = 'month' ORDER BY commits DESC, p.repo LIMIT 1"),
       db.prepare("SELECT COUNT(*) AS repos, COALESCE(SUM(commit_count), 0) AS commits, COALESCE(SUM(loc), 0) AS loc FROM projects"),
       db.prepare("SELECT repos, commit_count, loc FROM private_agg WHERE id = 1"),
       db.prepare("SELECT job, last_ok, last_err_code, last_err_at, alerted_at FROM jobs"),
@@ -35,7 +35,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     const synced = okAt ? new Date(okAt * 1000) : null;
     return json({
       ...computeStats(days.results, now),
-      // ponytail: counts the newest COMMITS_KEPT stored commits (public repos only), not a full 30-day history.
+      // GitHub's own count of the owner's commits per public repo, refreshed once a day (github.ts, meta 'month').
       mostActive30d: active.results[0] ?? null,
       totals: { repos: (t.repos ?? 0) + (p.repos ?? 0), commits: approx ? Math.round(commits / 10) * 10 : commits, loc: approx ? Math.round(loc / 1000) * 1000 : loc },
       syncedAt: synced && !isNaN(+synced) ? synced.toISOString() : null,

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { computeStats } from "../../src/worker/lib/stats";
 import { route } from "../../src/worker/routes/stats";
 import type { Env } from "../../src/worker/env";
+import { mapMonth } from "../../src/worker/lib/github-parse";
 import { fakeDb } from "./_db";
+import { sqliteDb } from "./_sqlite";
 
 // 2026-10-05 is a Monday.
 const days = (start: string, counts: number[]) => counts.map((count, i) => ({ date: new Date(Date.parse(start + "T00:00:00Z") + i * 864e5).toISOString().slice(0, 10), count }));
@@ -42,7 +44,7 @@ describe("routes", () => {
   it("/api/stats: totals add private aggregates, shape", async () => {
     const r = (await get("/api/stats", {
       "FROM commits_daily": days("2026-10-01", [1, 1, 1]),
-      "FROM commits_recent": [{ repo: "o/a", name: "a", commits: 4 }],
+      "m.key = 'month'": [{ repo: "o/a", name: "a", commits: 4 }],
       "SUM(loc)": [{ repos: 2, commits: 100, loc: 5000, synced: "2026-10-05T10:00:00.000Z" }],
       "FROM private_agg": [{ repos: 3, commit_count: 40, loc: 900 }],
     }))!;
@@ -52,6 +54,18 @@ describe("routes", () => {
     expect(b.approx).toBe(true);
     expect(b.mostActive30d).toEqual({ repo: "o/a", name: "a", commits: 4 });
     expect(Object.keys(b).sort()).toEqual(["approx", "busiestWeekday", "contributionsThisYear", "health", "mostActive30d", "streak", "syncedAt", "totals", "weekdayTotals"]);
+  });
+  // The hub said "Top 30d: sg-time-machine, 28 commits" on 30 Dec 2026, when MetaLens VGC had 148: it counted the few commits it keeps.
+  it("Top 30d comes from GitHub's own month count: public projects on the hub only, never a private name", async () => {
+    const { db, raw } = sqliteDb(), env = { DB: db } as Env;
+    raw.exec("INSERT INTO projects (repo,name) VALUES ('o/a','a'),('o/b','b')");
+    const by = (n: string, totalCount: number, isPrivate = false) => ({ repository: { nameWithOwner: `o/${n}`, isPrivate }, contributions: { totalCount } });
+    const month = mapMonth({ data: { user: { contributionsCollection: { contributionCalendar: { weeks: [] } }, month: { commitContributionsByRepository: [by("a", 28), null, by("secret", 900, true), by("hidden", 500), by("b", 148), { repository: null, contributions: null }] } } } });
+    expect(month).toEqual([["o/hidden", 500], ["o/b", 148], ["o/a", 28]]);
+    const top = async () => ((await (await route(new Request("http://x/api/stats"), env, "/api/stats"))!.json()) as any).mostActive30d;
+    expect(await top()).toBeNull(); // before the first daily read: no guess
+    raw.prepare("INSERT INTO meta (key,value) VALUES ('month',?)").run(JSON.stringify(month));
+    expect(await top()).toEqual({ repo: "o/b", name: "b", commits: 148 });
   });
   it("/api/stats with no data is all zeros / null", async () => {
     const b = (await (await get("/api/stats", {}))!.json()) as any;

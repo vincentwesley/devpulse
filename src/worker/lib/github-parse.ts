@@ -479,9 +479,15 @@ export function fileProblems(pub: PubRepo[], nodes: ReadonlyMap<string, GqlRepo>
   }).sort((a, b) => a.repo.localeCompare(b.repo) || a.file.localeCompare(b.file)).slice(0, FILE_LIST);
 }
 
-export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } } } } }
+export interface CalendarResp { data?: { user?: { contributionsCollection: { contributionCalendar: { weeks: { contributionDays: { date: string; contributionCount: number }[] }[] } }; month?: { commitContributionsByRepository?: ({ repository?: { nameWithOwner?: string; isPrivate?: boolean } | null; contributions?: { totalCount?: number } | null } | null)[] | null } | null } } }
 
 export const mapCalendar = (j: CalendarResp): { date: string; count: number }[] =>
   (j.data?.user?.contributionsCollection.contributionCalendar.weeks ?? [])
     .flatMap((w) => w.contributionDays)
     .map((d) => ({ date: d.date, count: d.contributionCount }));
+
+/** The owner's commits of the last 30 days per public repo, most first (GitHub's own count). A private repo's name is dropped here. */
+export const mapMonth = (j: CalendarResp): [string, number][] =>
+  (j.data?.user?.month?.commitContributionsByRepository ?? [])
+    .flatMap((c): [string, number][] => (c?.repository?.isPrivate === false && c.repository.nameWithOwner && c.contributions?.totalCount ? [[c.repository.nameWithOwner, c.contributions.totalCount]] : []))
+    .sort((a, b) => b[1] - a[1]);

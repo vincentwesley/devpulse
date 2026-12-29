@@ -35,6 +35,22 @@ const mk = () => { const s = sqliteDb(); return { ...s, env: { DB: s.db, GITHUB_
 const rows = (raw: any, sql: string) => (raw.prepare(sql).all() as object[]).map((r) => ({ ...r }));
 const projectNames = (raw: any) => rows(raw, "SELECT name FROM projects ORDER BY name").map((r: any) => r.name);
 
+describe("the calendar call", () => {
+  it("runs once after a deploy that adds the month's commits, then only at 00:00 UTC", async () => {
+    world.status = 200; world.nodes = [node("A", "alpha")];
+    const { env, raw } = mk();
+    raw.exec("INSERT INTO commits_daily VALUES ('2026-10-01', 3)"); // the live database already has its calendar
+    const queries = stub(), asked = () => queries.splice(0).filter((q) => q.includes("contributionCalendar"));
+    await syncGithub(env, at());
+    expect(asked()).toHaveLength(1);
+    expect(rows(raw, "SELECT value FROM meta WHERE key='month'")).toEqual([{ value: "[]" }]);
+    await syncGithub(env, at());
+    expect(asked()).toHaveLength(0);
+    await syncGithub(env, new Date("2026-10-06T00:00:00Z"));
+    expect(asked()[0]).toMatch(/month:contributionsCollection\(from:\$month,to:\$to\)\{commitContributionsByRepository\(/);
+  });
+});
+
 describe("change check", () => {
   it("full sync only when the fingerprint moved; hourly always syncs", async () => {
     world.status = 200;

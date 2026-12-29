@@ -21,7 +21,8 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     sites: sites.results.map((s) => {
       const ds = (dayBy.get(s.repo) ?? []).slice(-DAYS);
       const total = ds.reduce((n, d) => n + d.total, 0), up = ds.reduce((n, d) => n + d.up, 0);
-      return { name: s.name, repo: s.repo, url: s.url, up: upBy.has(s.repo) ? !!upBy.get(s.repo) : null, uptime90d: total ? Math.round((up / total) * 1000) / 10 : null, days: ds };
+      // Rounded down: one failed check in a month is 99.96%, never 100%.
+      return { name: s.name, repo: s.repo, url: s.url, up: upBy.has(s.repo) ? !!upBy.get(s.repo) : null, uptime90d: total ? Math.floor((up * 10000) / total) / 100 : null, days: ds };
     }),
     incidents: inc.results.map((i) => ({ name: i.name, start: iso(i.start_ts), end: iso(i.end_ts), status: i.status ?? null })),
   }, 200, 300);

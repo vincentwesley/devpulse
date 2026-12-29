@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import commits from "./fixtures/commits.json" with { type: "json" };
 import heatmap from "./fixtures/heatmap.json" with { type: "json" };
 import posts from "./fixtures/posts.json" with { type: "json" };
@@ -150,6 +150,35 @@ test("offline with nothing saved: says so, never 'showing saved data'", async ({
 
 test.describe("the service worker", () => {
   test.use({ serviceWorkers: "allow" });
+  const answer = (context: BrowserContext) => context.route("**/api/*", (r) => r.fulfill({ json: bodies[new URL(r.request().url()).pathname.split("/").pop()!] }));
+  test("only ever on a project page: offline it still opens, from the saved copy, with the chosen logo size", async ({ page, context }) => {
+    await answer(context);
+    await page.addInitScript(() => localStorage.setItem("logo-form", "short"));
+    await page.goto("/p/Alpha");
+    await loaded(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); // the worker answers from here on
+    await loaded(page);
+    await context.unroute("**/api/*");
+    await context.setOffline(true);
+    await page.goto("/p/Alpha");
+    await expect(page.locator("#detail-pane")).toContainText("Alpha");
+    await expect(page.locator("html")).toHaveAttribute("data-logo", "short");
+    await expect(note(page)).toHaveText("Offline: showing saved data.");
+  });
+  test("a connection that hangs on everything: one 8 second wait, then the whole saved page", async ({ page, context }) => {
+    await answer(context);
+    await page.goto("/");
+    await loaded(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await loaded(page);
+    await context.route("**/*", () => {}); // never answers
+    const t = Date.now();
+    await page.goto("/");
+    await expect(page.locator("#ledger .lg-table")).toBeVisible();
+    expect(Date.now() - t).toBeLessThan(13_000); // was: the page, its first script and the data each waited their turn
+  });
   test("a server that takes forever: the saved copy shows after 8 seconds, with a note", async ({ page, context }) => {
     let up = true;
     await context.route("**/api/*", (r) => (up ? r.fulfill({ json: bodies[new URL(r.request().url()).pathname.split("/").pop()!] }) : undefined));

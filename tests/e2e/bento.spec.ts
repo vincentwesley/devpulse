@@ -12,7 +12,7 @@ import status from "./fixtures/status.json" with { type: "json" };
 test.use({ serviceWorkers: "block" });
 
 const bodies: Record<string, unknown> = { projects, heatmap, commits, posts, stats, languages, status };
-const empties: Record<string, unknown> = { projects: [], heatmap: { days: [] }, stats: {}, languages: { all: [] } };
+const empties: Record<string, unknown> = { projects: [], heatmap: { days: [] }, stats: { totals: { repos: 0 } }, languages: { all: [] } };
 const TILES = ["featured", "pulse", "contrib", "totals", "langs"];
 async function open(page: Page, over: Record<string, unknown> = {}, fail: string[] = []) {
   await page.unroute("**/api/*").catch(() => {});
@@ -96,7 +96,7 @@ test("contrib: 26 weeks on phones, range buttons follow state, readout, streaks"
   await expect(weeks).toHaveAttribute("aria-pressed", "false");
   await expect(cells).toHaveCount(365);
   await cells.last().focus();
-  await expect(page.locator("#tile-contrib .tile-readout").first()).toContainText(/contributions? · \d+ \w+/);
+  await expect(page.locator("#tile-contrib .tile-readout").first()).toContainText(/contributions? · \d+ \w+ \d{4}/);
   await expect(page.locator("#tile-contrib .ct__streaks")).toContainText("12 days");
   await expect(page.locator("#tile-contrib .ct__streaks")).toContainText("40 days");
   await weeks.click();

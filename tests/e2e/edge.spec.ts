@@ -26,8 +26,13 @@ const long: P = { ...base[0], repo: `vincentwesley/${LONG}`, name: LONG, feature
   release: { tag: "v2026.12.22-release-candidate-with-a-long-tag", at: "2026-12-01T00:00:00Z" }, stage: "Building", stageUpdated: "2026-12-20" };
 const many: P[] = Array.from({ length: 100 }, (_, i) => ({ ...(i % 2 ? base[0] : base[2]), repo: `vincentwesley/p${i}`, name: `Project ${String(i).padStart(3, "0")}`, featured: i < 3 }));
 
+// GitHub's longest name, with nowhere to break, on a project whose check fails: it is named in "Needs attention" too.
+const SOLID = "Unbroken_".repeat(11) + "x";
+const solid: P = { ...base[0], repo: `vincentwesley/${SOLID}`, name: SOLID, ci: "failure", ciState: "FAILURE", stage: "Building" };
+
 const CASES: Record<string, { list: P[]; open: string }> = {
   long: { list: [long, ...base.slice(1)], open: LONG },
+  solid: { list: [solid, base[1]], open: SOLID },
   bare: { list: [blank("Bare"), base[0]], open: "Bare" },
   single: { list: [blank("Solo")], open: "Solo" },
   many: { list: many, open: "Project 042" },

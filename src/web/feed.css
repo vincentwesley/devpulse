@@ -54,3 +54,15 @@
 .posts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s4); border-bottom: var(--rule); }
 .posts__d { font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); min-width: 6rem; }
 .posts__a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+
+/* Activity: project filter, releases, project names that open the project */
+.act-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding-bottom: var(--s2); }
+.act-pick { min-height: 44px; max-width: 100%; padding: 0 var(--s3); box-sizing: border-box; font: 400 var(--fs-body)/1.2 var(--font-body); color: var(--fg); background: var(--bg); border: var(--rule-strong); border-radius: 0; }
+.act-count { margin: 0; }
+.act-count:empty { display: none; }
+a.act__repo { display: flex; align-items: center; min-height: 44px; color: var(--fg-muted); text-decoration: none; }
+@media (hover: hover) { a.act__repo:hover { color: var(--accent); text-decoration: underline; } }
+.act__tag { justify-self: end; box-sizing: border-box; padding: 0 var(--s2); color: var(--fg); border: var(--rule-strong); min-height: 0; height: fit-content; align-self: center; }
+.act--rel .act__msg { color: var(--accent); }
+.act--rel .act__tag { border-color: var(--accent); }
+@media (forced-colors: active) { .act__tag { border-color: CanvasText; } }

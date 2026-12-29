@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commitsFor, dayClass, fmtPct, fuzzy, openIncidentRepos, plural, rankBy, relTime, rowState, safeColor, sortFilter } from "../../src/web/hubutil";
+import { commitsFor, dayClass, fmtPct, fuzzy, matchParts, neighbours, openIncidentRepos, plural, rankBy, relTime, rowState, safeColor, sortFilter } from "../../src/web/hubutil";
 import type { Commit, Project, Status } from "../../src/web/api";
 
 const P = (o: Partial<Project>) => ({ repo: "o/x", name: "x", up: null, stars: 0, language: null, pushedAt: null, ...o }) as Project;
@@ -9,6 +9,7 @@ describe("hub helpers", () => {
     const now = Date.parse("2026-10-20T00:00:00Z");
     expect(relTime("2026-10-17T00:00:00Z", now)).toMatch(/3.*ago/);
     expect(relTime("2026-10-19T23:59:50Z", now)).toBe("just now");
+    expect(relTime("2026-10-20T05:00:00Z", now)).toBe("just now"); // this device is 5 hours slow: never "in 5 hr."
     expect(relTime(null)).toBe("");
     expect(relTime("nope")).toBe("");
   });
@@ -74,5 +75,34 @@ describe("hub helpers", () => {
     expect(fuzzy("alp", "Alpha")!).toBeGreaterThan(fuzzy("apa", "Alpha")!);
     expect(rankBy(["Toggle theme", "Status", "Posts"], "st", (x) => x)).toEqual(["Status", "Posts"]);
     expect(rankBy(["b", "a"], "", (x) => x)).toEqual(["b", "a"]);
+  });
+});
+
+describe("neighbours (Previous / Next project)", () => {
+  const ps = ["a", "b", "c"].map((name) => P({ name, repo: `o/${name}` }));
+  it("follows the list's order, without wrapping", () => {
+    expect(neighbours("b", ["c", "b", "a"], ps)).toEqual({ prev: "c", next: "a" });
+    expect(neighbours("c", ["c", "b", "a"], ps)).toEqual({ prev: null, next: "b" });
+    expect(neighbours("a", ["c", "b", "a"], ps)).toEqual({ prev: "b", next: null });
+  });
+  it("falls back to every project when the list is filtered past it or not drawn", () => {
+    expect(neighbours("b", ["c"], ps)).toEqual({ prev: "a", next: "c" });
+    expect(neighbours("a", null, ps)).toEqual({ prev: null, next: "b" });
+    expect(neighbours("zz", null, ps)).toEqual({ prev: null, next: null });
+  });
+});
+
+describe("matchParts (search highlight)", () => {
+  it("splits around every case-insensitive match", () => {
+    expect(matchParts("Alpha ships tiny tools fast", "T")).toEqual([["Alpha ships ", false], ["t", true], ["iny ", false], ["t", true], ["ools fas", false], ["t", true]]);
+    expect(matchParts("Alpha", "alpha")).toEqual([["Alpha", true]]);
+    expect(matchParts("Alpha", "  ")).toEqual([["Alpha", false]]);
+    expect(matchParts("Alpha", "zz")).toEqual([["Alpha", false]]);
+    expect(matchParts("İstanbul tools", "tools")).toEqual([["İstanbul tools", false]]);
+    expect(matchParts("<b>x</b>", "b>")).toEqual([["<", false], ["b>", true], ["x</", false], ["b>", true]]);
+  });
+  it("search also finds a project by its stage", () => {
+    const ps = [P({ name: "Alpha", stage: "Shipped" }), P({ name: "Beta", stage: "Building" })];
+    expect(sortFilter(ps, "name", "", "all", "shipped").map((p) => p.name)).toEqual(["Alpha"]);
   });
 });

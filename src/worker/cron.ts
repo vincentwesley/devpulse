@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { checkAlerts } from "./alerts";
 import { githubTick } from "./github";
-import { beat, errCode, errDetail, persistExpiry } from "./lib/jobs";
+import { beat, errCode, errDetail, persistExpiry, type JobName } from "./lib/jobs";
 import { retryLoc, syncLoc } from "./loc";
 import { pruneChecks } from "./prune";
 import { runPsi } from "./psi";
@@ -9,7 +9,7 @@ import { syncPosts } from "./posts";
 import { runUptime } from "./uptime";
 
 // Logs the error code plus a safe detail (our own message, e.g. "graphql 502", or the error class) and records the code in `jobs`.
-const run = (env: Env, name: string, fn: () => Promise<void>) =>
+const run = (env: Env, name: JobName, fn: () => Promise<void>) =>
   fn().then(() => beat(env.DB, name), (e) => { const c = errCode(e); console.error(`cron ${name} failed: ${c} (${errDetail(e)})`); return beat(env.DB, name, c); });
 
 // One cron, every 15 min. Free plan caps an invocation at 50 subrequests (and 50 D1 queries), so heavy jobs own their slot;

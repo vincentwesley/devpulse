@@ -35,6 +35,15 @@ export const HEATMAP_DAYS = 365;
 // The `devpulse-ignore` topic does the same per repo; this list is for repos we'd rather not touch.
 // sg-rail, access-ease and gfx-kit: scrapped by Vin on 2026-12-12 (tracker rows OSS-10, EXT-11, FND-08 are in the Recycle Bin).
 export const HIDDEN_REPOS: readonly string[] = ["duereminder", "paddyfield", "synthwave-drive", "sg-rail", "access-ease", "gfx-kit"];
+// Projects that must never show but are private today: listed by tag, so this public file doesn't name them. The tag is
+// `nameTag` (lib/github-parse.ts) of the lower-case repo name; the owner's tracker says which project it is (showcase tier "Hidden").
+export const HIDDEN_TAGS: readonly string[] = ["e2aa2eee"];
 // A project whose `## Status` "Updated" date is this many days older than its newest default-branch commit is listed in
 // /api/health `gaps.staleStage`: code moved on but the progress notes (and so the hub's stage) didn't.
 export const STALE_STAGE_DAYS = 14;
+// /api/health `gaps.maybeStale`: a busy repo (MAYBE_STALE_PUSHES+ commits in the last MAYBE_STALE_DAYS) whose .devpulse.json and
+// Status block haven't changed in that time, so its hub text may no longer fit. `gaps.idleBuilding`: Building, no push for IDLE_DAYS.
+export const MAYBE_STALE_DAYS = 60, MAYBE_STALE_PUSHES = 5, IDLE_DAYS = 90;
+// Finished or put-aside projects (Status Shipped or Paused) stay out of staleStage and maybeStale: notes there are allowed to rest.
+// The web side keeps the same set (QUIET_STAGES in src/web/hubutil.ts).
+export const QUIET_STAGES: ReadonlySet<string> = new Set(["Shipped", "Paused"]);

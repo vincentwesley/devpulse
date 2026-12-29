@@ -109,3 +109,20 @@ describe("cron order", () => {
     expect(rows(raw, "SELECT project FROM uptime_summary")).toEqual([{ project: "o/new" }]);
   });
 });
+
+describe("active repos get fresh line counts", () => {
+  it("a 202 on a repo that already has a count marks it, and the 15-minute retry fetches it until GitHub answers", async () => {
+    const { env, raw, calls } = mk(2, ["o/secret"]);
+    raw.exec("UPDATE projects SET loc = 3"); // counted on its first day, then pushed every day
+    await runScheduled({ scheduledTime: Date.parse("2026-10-05T00:30:00Z") } as ScheduledController, env); // daily pass: GitHub computes (202)
+    expect(rows(raw, "SELECT key FROM meta WHERE key LIKE 'loc_stale:%' ORDER BY key")).toEqual([{ key: "loc_stale:o/r0" }, { key: "loc_stale:o/r1" }]); // public only, never a private name
+    calls.length = 0;
+    await retryLoc(env, new Date("2026-10-05T00:45:00Z"));
+    expect(calls.sort()).toEqual(["o/r0", "o/r1"]);
+    expect(rows(raw, "SELECT loc FROM projects").map((r: any) => r.loc)).toEqual([15, 15]); // 10 + 5 from the fake's 200, not the first day's 3
+    expect(rows(raw, "SELECT key FROM meta WHERE key LIKE 'loc_stale:%'")).toEqual([]); // answered: no longer pending
+    calls.length = 0;
+    await retryLoc(env, new Date("2026-10-05T01:00:00Z"));
+    expect(calls).not.toContain("o/r0"); // nothing pending: not fetched again
+  });
+});

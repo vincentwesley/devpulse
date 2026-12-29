@@ -29,7 +29,7 @@ const highlight = (page: Page) => page.evaluate(() => {
   return c;
 });
 
-for (const [width, url] of [[1280, "/"], [1280, "/p/Alpha"], [640, "/"], [640, "/p/Alpha"], [375, "/p/Alpha"]] as const) {
+for (const [width, url] of [[1280, "/"], [1280, "/p/Alpha"], [640, "/"], [640, "/p/Alpha"], [375, "/p/Alpha"], [768, "/?view=board"], [768, "/?view=timeline"], [640, "/?view=board"], [640, "/?view=timeline"]] as const) {
   test(`forced colours at ${width}px, ${url}: every Tab stop shows focus, no sideways scroll`, async ({ page }) => {
     test.setTimeout(90_000);
     await open(page, url, width);

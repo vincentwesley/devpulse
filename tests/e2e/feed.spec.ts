@@ -102,6 +102,8 @@ for (const scheme of ["dark", "light"] as const)
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width, height: 900 });
       await open(page, { commits: many });
+      // Activity rows fade in (@starting-style); axe 4.14.1 reads a row's colour mid-fade as low contrast, so wait for finite animations.
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
       const r = await new AxeBuilder({ page }).include("#activity").include("#status").include("#posts").analyze();
       expect(r.violations).toEqual([]);
     });

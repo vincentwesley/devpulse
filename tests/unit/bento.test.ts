@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Stats, Status } from "../../src/web/api";
-import { ageShort, incidentRepos, pickFeatured, pulseCounts, pulseReadout, pulseState } from "../../src/web/bento";
+import { ageShort, featuredFacts, incidentRepos, pickFeatured, pulseCounts, pulseReadout, pulseState } from "../../src/web/bento";
 import { totalsItems } from "../../src/web/hero";
 import { windowDays } from "../../src/web/heatmap";
 
@@ -70,5 +70,19 @@ describe("heat windowing", () => {
     expect(Math.ceil(w.length / 7)).toBeLessThanOrEqual(26);
     expect(windowDays(days(10), 26)).toHaveLength(10);
     expect(windowDays([], 26)).toEqual([]);
+  });
+});
+
+describe("featured facts", () => {
+  it("lists stage, last push, uptime (with a site) and release, at most three", () => {
+    const p = P({ stage: "Building", pushedAt: "2026-10-23T12:00:00Z", url: "https://a.dev", uptime30d: 99.87, release: { tag: "v1.2.0", at: null } });
+    expect(featuredFacts(p, NOW)).toEqual([["Stage", "Building"], ["Last push", "2 days ago"], ["Uptime 30d", "99.87%"]]);
+  });
+  it("skips what's missing: no site means no uptime, and release fills in", () => {
+    const p = P({ pushedAt: "2026-10-25T09:00:00Z", uptime30d: 100, release: { tag: "v0.3.0", at: null } });
+    expect(featuredFacts(p, NOW)).toEqual([["Last push", "3 hr. ago"], ["Release", "v0.3.0"]]);
+  });
+  it("a bare project shows none", () => {
+    expect(featuredFacts(P({}), NOW)).toEqual([]);
   });
 });

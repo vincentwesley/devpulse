@@ -58,6 +58,7 @@ describe("project path", () => {
 
 describe("featured sorts first under the default sort", () => {
   const ps = [mk("new", false, "2026-10-20T00:00:00Z"), mk("old-featured", true, "2026-01-01T00:00:00Z"), mk("legacy", false, null)];
-  it("default sort", () => expect(sortFilter(ps, "active", "", "all").map((p) => p.name)).toEqual(["old-featured", "new", "legacy"]));
+  it("default sort", () => expect(sortFilter(ps, "showcase", "", "all").map((p) => p.name)).toEqual(["old-featured", "new", "legacy"]));
+  it("last push ignores it", () => expect(sortFilter(ps, "active", "", "all").map((p) => p.name)).toEqual(["new", "old-featured", "legacy"]));
   it("other sorts ignore it", () => expect(sortFilter(ps, "name", "", "all").map((p) => p.name)).toEqual(["legacy", "new", "old-featured"]));
 });

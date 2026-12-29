@@ -2,12 +2,12 @@
 #bento { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 #tile-featured, #tile-pulse, #tile-contrib { grid-column: 1 / -1; }
 /* Reserved to the loaded heights (measured on live data) so skeleton -> content never shifts the page. */
-#tile-featured { min-height: 27rem; }
+#tile-featured { min-height: 25.625rem; } /* 27rem less the 22px the Featured buttons lost (22 Dec) */
 #tile-pulse { min-height: 17rem; }
 #tile-contrib { min-height: 30.5rem; }
 #tile-totals, #tile-langs { min-height: 17rem; }
 @media (min-width: 600px) and (max-width: 899.98px) {
-  #tile-featured { min-height: 27.75rem; } /* the cover or its placeholder: 11rem */
+  #tile-featured { min-height: 26.375rem; } /* the cover or its placeholder: 11rem; 27.75rem less the buttons' 22px */
   #tile-pulse { min-height: 13rem; }
   #tile-contrib { min-height: 29rem; }
   #tile-totals, #tile-langs { min-height: 14.75rem; }
@@ -51,8 +51,15 @@
 .ft__langs { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0; padding: 0; list-style: none; font: 400 var(--fs-meta)/1.4 var(--font-data); }
 .ft__langs li { display: inline-flex; align-items: center; gap: var(--s2); }
 .ft__dot { width: 10px; height: 10px; flex: none; }
+/* Stage, last push, uptime: fills the space above the buttons with what a visitor asks first. */
+.ft__facts { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: 0; padding-top: var(--s2); border-top: 1px solid var(--border-soft); }
+.ft__facts div { display: grid; gap: 2px; min-width: 0; }
+.ft__facts dt { font: 400 var(--fs-meta)/1.3 var(--font-data); color: var(--fg-muted); }
+.ft__facts dd { margin: 0; font: 400 var(--fs-meta)/1.3 var(--font-data); color: var(--fg); overflow-wrap: anywhere; }
 .ft__acts { display: flex; flex-wrap: wrap; gap: var(--s3); margin-top: auto; padding-top: var(--s2); }
-.ft__acts .hs-btn { font-size: var(--fs-meta); text-decoration: none; }
+/* border-box: the house button's 44px min-height is meant to include its padding and border (content-box made these 66px tall).
+   Narrower side padding keeps all three on one row down to 320px. */
+.ft__acts .hs-btn { font-size: var(--fs-meta); text-decoration: none; box-sizing: border-box; padding-inline: var(--s3); }
 .ft__alt { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); }
 @media (hover: hover) { .ft__alt:hover { color: var(--accent); } }
 
@@ -68,7 +75,7 @@
 .pulse__cell[data-s="wip"] .pulse__pix::before { content: var(--glyph-wip); color: var(--wip-fg); }
 .pulse__attn { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); margin: 0; padding: 0; list-style: none; font: 400 var(--fs-meta)/1.3 var(--font-data); }
 .pulse__attn li { padding-block: 12px; } /* room for the chip hit area */
-.pulse__chip { position: relative; display: inline-block; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
+.pulse__chip { position: relative; display: inline-block; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; padding: 2px var(--s2); color: var(--fg); text-decoration: none; border: 1px solid var(--attn); background: color-mix(in srgb, var(--attn) 14%, transparent); }
 .pulse__chip::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
 .pulse__more { position: relative; padding: 2px var(--s2); font: inherit; color: var(--fg-muted); background: transparent; border: 1px dashed var(--border-strong); border-radius: 0; cursor: pointer; white-space: nowrap; }
 .pulse__more::after { content: ""; position: absolute; inset: -12px -2px; } /* 44px hit area, same look */
@@ -111,6 +118,8 @@
 .wk .bar { fill: var(--accent); }
 .wk-col { cursor: pointer; outline: none; }
 .wk-col:focus-visible .bar { stroke: var(--focus); stroke-width: 2; }
+/* a day with no commits has a bar of height 0, which draws nothing: ring the whole column tile instead, as the hub chart does */
+.wk-col:focus-visible .hit { stroke: var(--focus); stroke-width: 2; }
 .wk text { font: 12px var(--font-data); fill: var(--fg-muted); text-anchor: middle; }
 @media (min-width: 900px) { .ct { grid-template-columns: minmax(0, 1fr) minmax(0, 19.25rem); gap: var(--s5); } }
 

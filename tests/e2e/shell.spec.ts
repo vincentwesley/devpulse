@@ -37,7 +37,7 @@ test("banner: stale data and token expiry from stats.health", async ({ page }) =
   await page.goto("/");
   await loaded(page);
   await expect(page.locator("#banner")).toBeVisible();
-  await expect(page.locator("#banner")).toContainText(/stale since 3 hr/);
+  await expect(page.locator("#banner")).toContainText("Last updated 3 hours ago. This is the newest data the hub has.");
   await expect(page.locator("#banner")).toContainText("GitHub token expires in 5 days");
 });
 
@@ -46,7 +46,7 @@ test("banner: expired token", async ({ page }) => {
   await page.goto("/");
   await loaded(page);
   await expect(page.locator("#banner")).toContainText("GitHub token has expired");
-  await expect(page.locator("#banner")).not.toContainText("stale");
+  await expect(page.locator("#banner")).not.toContainText("Last updated");
 });
 
 test("offline banner follows connectivity", async ({ page, context }) => {

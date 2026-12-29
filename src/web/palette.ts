@@ -2,8 +2,9 @@
 import { add, el, type Project } from "./api";
 import { rankBy } from "./hubutil";
 import { focusPaneTitle, navigate } from "./nav";
+import { setLayout } from "./projects";
 import { statusSummary } from "./shell";
-import { toProjectPath } from "./urlstate";
+import { toProjectPath, WEEK_PATH } from "./urlstate";
 
 interface Item { label: string; group: "Project" | "Section" | "Action"; run: () => void }
 
@@ -12,8 +13,8 @@ const SECTIONS: [string, string][] = [
 ];
 const SHORTCUTS: [string, string][] = [
   ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
-  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["Enter", "Run the selected result"],
-  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane or project page"],
+  ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["v", "Show the projects as a list, board or timeline (in turn)"], ["Enter", "Run the selected result"],
+  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane, project page or This week"],
 ];
 
 let projects: Project[] = [];
@@ -24,7 +25,13 @@ let shown: Item[] = [], sel = 0;
 const toast = el("p", "", "pal__toast", { role: "status", "aria-live": "polite", hidden: "" });
 document.body.appendChild(toast);
 
-const say = (m: string) => { toast.textContent = m; toast.hidden = false; setTimeout(() => { toast.hidden = true; toast.textContent = ""; }, 2500); };
+let toastOff: ReturnType<typeof setTimeout> | undefined; // one timer: an earlier message never takes a later one away
+const say = (m: string) => {
+  toast.textContent = m;
+  toast.hidden = false;
+  clearTimeout(toastOff);
+  toastOff = setTimeout(() => { toast.hidden = true; toast.textContent = ""; }, 2500);
+};
 const copy = (text: string, ok: string) => navigator.clipboard?.writeText(text).then(() => say(ok), () => say("Couldn't copy")) ?? say("Couldn't copy");
 
 /** Projects offered by the palette; called by renderProjects on each load. */
@@ -38,10 +45,12 @@ function items(): Item[] {
     if (document.getElementById(id) && !document.getElementById(id)!.hidden)
       out.push({ label, group: "Section", run: () => { if (document.body.dataset.view) navigate("/"); document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); } });
   out.push(
+    { label: "This week: what changed", group: "Action", run: () => navigate(WEEK_PATH) },
     { label: "Toggle theme", group: "Action", run: () => document.querySelector<HTMLButtonElement>("#theme")?.click() },
     { label: "Copy feed URL", group: "Action", run: () => copy(`${location.origin}/feed.xml`, "Feed URL copied") },
     { label: "Copy status summary", group: "Action", run: () => { const s = statusSummary(); if (s) copy(s, "Status summary copied"); else say("No status yet"); } },
     { label: "Show keyboard shortcuts", group: "Action", run: () => open(true) },
+    ...(["list", "board", "timeline"] as const).map((l): Item => ({ label: `Show projects as a ${l === "board" ? "board by stage" : l}`, group: "Action", run: () => { if (document.body.dataset.view) navigate("/"); setLayout(l); } })),
   );
   return out;
 }
@@ -54,6 +63,7 @@ function paint() {
     li.addEventListener("click", () => choose(i));
     add(list, li);
   });
+  input.setAttribute("aria-expanded", String(shown.length > 0));
   input.setAttribute("aria-activedescendant", shown.length ? `pal-o${sel}` : "");
   hint.textContent = shown.length ? `${shown.length} result${shown.length === 1 ? "" : "s"}` : "No matches";
   list.children[sel]?.scrollIntoView({ block: "nearest" });
@@ -73,7 +83,7 @@ function choose(i: number) {
 function ensure() {
   if (dlg) return;
   dlg = el("dialog", "", "pal hs-card", { "aria-label": "Command palette" });
-  input = el("input", "", "pal__in", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "pal-list", "aria-autocomplete": "list", "aria-label": "Search projects, sections and actions", placeholder: "Type to searchâ€¦", autocomplete: "off", spellcheck: "false" });
+  input = el("input", "", "pal__in", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "pal-list", "aria-autocomplete": "list", "aria-label": "Search projects, sections and actions", placeholder: "Type to search…", autocomplete: "off", spellcheck: "false" });
   list = el("ul", "", "pal__list", { id: "pal-list", role: "listbox", "aria-label": "Results" });
   hint = el("p", "", "pal__hint muted", { role: "status" });
   help = el("div", "", "pal__help");
@@ -87,12 +97,20 @@ function ensure() {
   add(dlg, input, list, hint, help);
   input.addEventListener("input", filter);
   input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method while it composes
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (shown.length) { sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length; paint(); }
     } else if (e.key === "Enter") { e.preventDefault(); choose(sel); }
   });
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg!.close(); }); // backdrop
+  // A press on the backdrop closes. The dialog's own edge and the gaps between its parts are not the backdrop, nor is a drag
+  // that only ends there (selecting the typed text with the mouse).
+  let outside = false;
+  dlg.addEventListener("pointerdown", (e) => {
+    const r = dlg!.getBoundingClientRect();
+    outside = e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  });
+  dlg.addEventListener("click", (e) => { if (e.target === dlg && outside) dlg!.close(); });
   document.body.appendChild(dlg);
 }
 
@@ -104,7 +122,10 @@ function open(showHelp = false) {
   input.value = "";
   if (!showHelp) filter();
   dlg!.showModal();
-  (showHelp ? help.querySelector("button")! : input).focus();
+  (showHelp ? help.querySelector("button")! : input).focus({ preventScroll: true }); // a long help opens at its title, not scrolled to Close
+  const top = () => void (dlg!.scrollTop = 0);
+  top(); // Safari scrolls to the focused button anyway, a frame later
+  requestAnimationFrame(() => (top(), requestAnimationFrame(top)));
 }
 
 /** Open the palette (header hint button). */

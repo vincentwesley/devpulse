@@ -19,7 +19,7 @@ export async function route(req: Request, env: Env, pathname: string): Promise<R
     const iso = (ms: number) => new Date(ms).toISOString();
     const [days, active, totals, priv, jobs, exp] = (await db.batch([
       db.prepare("SELECT date, count FROM commits_daily WHERE date >= ? ORDER BY date ASC").bind(iso(+now - HEATMAP_DAYS * 864e5).slice(0, 10)),
-      db.prepare("SELECT p.repo AS repo, p.name AS name, json_extract(j.value,'$[1]') AS commits FROM meta m, json_each(m.value) j JOIN projects p ON p.repo = json_extract(j.value,'$[0]') WHERE m.key = 'month' ORDER BY commits DESC, p.repo LIMIT 1"),
+      db.prepare("SELECT p.repo AS repo, p.name AS name, json_extract(j.value,'$[1]') AS commits FROM json_each(COALESCE((SELECT value FROM meta WHERE key = 'month'), '[]')) j JOIN projects p ON p.repo = json_extract(j.value,'$[0]') ORDER BY commits DESC, p.repo LIMIT 1"),
       db.prepare("SELECT COUNT(*) AS repos, COALESCE(SUM(commit_count), 0) AS commits, COALESCE(SUM(loc), 0) AS loc FROM projects"),
       db.prepare("SELECT repos, commit_count, loc FROM private_agg WHERE id = 1"),
       db.prepare("SELECT job, last_ok, last_err_code, last_err_at, alerted_at FROM jobs"),

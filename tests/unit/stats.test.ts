@@ -44,7 +44,7 @@ describe("routes", () => {
   it("/api/stats: totals add private aggregates, shape", async () => {
     const r = (await get("/api/stats", {
       "FROM commits_daily": days("2026-10-01", [1, 1, 1]),
-      "m.key = 'month'": [{ repo: "o/a", name: "a", commits: 4 }],
+      "key = 'month'": [{ repo: "o/a", name: "a", commits: 4 }],
       "SUM(loc)": [{ repos: 2, commits: 100, loc: 5000, synced: "2026-10-05T10:00:00.000Z" }],
       "FROM private_agg": [{ repos: 3, commit_count: 40, loc: 900 }],
     }))!;
@@ -64,7 +64,7 @@ describe("routes", () => {
     expect(month).toEqual([["o/hidden", 500], ["o/b", 148], ["o/a", 28]]);
     const top = async () => ((await (await route(new Request("http://x/api/stats"), env, "/api/stats"))!.json()) as any).mostActive30d;
     expect(await top()).toBeNull(); // before the first daily read: no guess
-    raw.prepare("INSERT INTO meta (key,value) VALUES ('month',?)").run(JSON.stringify(month));
+    raw.prepare("INSERT INTO meta (key,value) VALUES ('fp','not json'), ('month',?)").run(JSON.stringify(month));
     expect(await top()).toEqual({ repo: "o/b", name: "b", commits: 148 });
   });
   it("/api/stats with no data is all zeros / null", async () => {

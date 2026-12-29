@@ -8,13 +8,34 @@ import { linear } from "./scale";
 import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { isHighlight } from "./tiers";
-import { DEFAULT_VIEW, parseProjectPath, parseUrl, toProjectPath, toSearch } from "./urlstate";
+import { DEFAULT_VIEW, isHomePath, parseUrl, toProjectPath, toSearch } from "./urlstate";
 import { board, groupBySeries, groupByStage, groupHead, LAYOUTS, timeline, type Layout } from "./views";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
-const { p: _p, ...seed } = parseUrl(location.search, "");
+// Beside an open project (/p/<name>) the filters aren't in the address, so its history entry keeps them for a reload.
+const { p: _p, ...seed } = parseUrl(isHomePath(location.pathname) ? location.search : String(history.state?.list ?? location.search), "");
 const view: typeof DEFAULT_VIEW = seed;
-const saveUrl = () => parseProjectPath(location.pathname) === null && history.replaceState(history.state, "", location.pathname + toSearch(view) + location.hash);
+let atHome = toSearch(view); // the filters as an address last held them
+const saveUrl = () => {
+  if (!isHomePath(location.pathname)) {
+    if ((history.state?.list ?? "") !== toSearch(view)) history.replaceState({ ...history.state, list: toSearch(view) }, "");
+    return;
+  }
+  atHome = toSearch(view);
+  if (location.search !== atHome) history.replaceState(history.state, "", location.pathname + atHome + location.hash);
+};
+/** The address changed. Back and Forward bring that entry's filters back, unless they were changed beside an open project;
+ *  a link to the list keeps the filters. Either way the address and the list say the same, so a reload or a copied link does too. */
+export function syncList(fromHistory: boolean) {
+  const then: string | undefined = isHomePath(location.pathname) ? location.search : history.state?.list;
+  if (fromHistory && then !== undefined && then !== atHome && toSearch(view) === atHome) {
+    const { p: _, ...f } = parseUrl(then, "");
+    Object.assign(view, f);
+    atHome = toSearch(view);
+    draw?.();
+  }
+  saveUrl();
+}
 
 /** Sparkline of weekly churn; role=img so the cell has a text alternative. */
 function spark(vals: number[], label: string) {

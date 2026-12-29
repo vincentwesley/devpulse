@@ -1,7 +1,7 @@
 import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
 import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
-import { listOrder, markSelected, showTopic, toggleTopic, topicNow } from "./projects";
+import { listOrder, markSelected, showTopic, syncList, toggleTopic, topicNow } from "./projects";
 import { partFailed } from "./ui";
 import { isHomePath, isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
 
@@ -317,9 +317,10 @@ function paintLost() {
 }
 
 /** List (with the pane when /p/<name> on desktop) or the project page, from the current path. */
-export function renderRoute() {
+export function renderRoute(fromHistory = false) {
   const legacy = parseUrl("", location.hash).p; // old #p/<name> links
   if (legacy && parseProjectPath(location.pathname) === null) history.replaceState(history.state, "", toProjectPath(legacy));
+  syncList(fromHistory);
   if (isWeekPath(location.pathname)) { closePane(); return paintWeek(); }
   const name = parseProjectPath(location.pathname);
   const p = name === null ? undefined : ps.find((x) => x.name === name);
@@ -348,9 +349,9 @@ export function renderRoute() {
   paintPage(name, p);
 }
 
-addEventListener("popstate", renderRoute);
-addEventListener("hashchange", renderRoute);
-matchMedia("(min-width: 1024px)").addEventListener("change", renderRoute);
+addEventListener("popstate", () => renderRoute(true));
+addEventListener("hashchange", () => renderRoute());
+matchMedia("(min-width: 1024px)").addEventListener("change", () => renderRoute());
 setRouteHandler(renderRoute);
 
 // Esc closes the pane and puts focus back where it was opened from (its row by default). On phones and tablets the

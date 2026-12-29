@@ -238,3 +238,44 @@ for (const width of [640, 768, 1024, 1280]) {
     for (let i = 1; i < boxes.length; i++) expect(boxes[i].l, `${boxes[i - 1].text} / ${boxes[i].text}`).toBeGreaterThanOrEqual(boxes[i - 1].r + 4);
   });
 }
+
+test.describe("the address and the list say the same (found by pressing everything in random order)", () => {
+  const rows = (page: Page) => page.locator("#ledger a.lg-name:visible");
+  test("reload on an open project, then Back: the filtered list comes back, not all projects under a filtered address", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open(page, "/?q=alpha");
+    await expect(rows(page)).toHaveCount(1);
+    await rows(page).first().click();
+    await expect(page).toHaveURL(/\/p\/Alpha$/);
+    await page.reload();
+    await expect(page.locator("#detail-pane .dt-title")).toHaveText("Alpha");
+    await expect(rows(page)).toHaveCount(1); // beside the project too
+    await page.goBack();
+    await expect(page).toHaveURL(/\/\?q=alpha$/);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page.locator("#hub-q")).toHaveValue("alpha");
+  });
+  test("on a phone, 'All projects' keeps the filter and says so in the address", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, "/?q=alpha");
+    await rows(page).first().click();
+    await page.locator(".pp-back").first().click();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(page).toHaveURL(/\/\?q=alpha$/);
+  });
+  test("a filter changed beside an open project stays after closing it, in the address too; This week's address stays clean", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await open(page, "/");
+    const all = await rows(page).count();
+    await rows(page).first().click();
+    await page.locator("#hub-q").fill("alpha");
+    await page.goBack();
+    await expect(page).toHaveURL(/\/\?q=alpha$/);
+    await expect(rows(page)).toHaveCount(1);
+    expect(all).toBeGreaterThan(1);
+    await page.locator("#week").click();
+    await expect(page).toHaveURL(/\/week$/);
+    await page.goBack();
+    await expect(rows(page)).toHaveCount(1);
+  });
+});

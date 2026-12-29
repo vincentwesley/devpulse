@@ -98,3 +98,54 @@ for (const width of [320, 390]) {
     }
   });
 }
+
+test("the palette closes on a press outside, never on its own edge or when a text selection ends outside", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("/");
+  const input = pal(page).getByRole("combobox");
+  await input.fill("theme");
+  const box = (await input.boundingBox())!, edge = (await pal(page).boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(3, box.y + box.height / 2, { steps: 5 }); // selects back to the start of the word
+  await page.mouse.up();
+  await expect(pal(page)).toBeVisible();
+  await page.mouse.click(edge.x + 5, edge.y + 5);
+  await expect(pal(page)).toBeVisible();
+  await expect(input).toHaveValue("theme");
+  await page.mouse.click(3, 3);
+  await expect(pal(page)).toBeHidden();
+});
+
+test("palette: Enter that finishes a word in an input method runs nothing; screen readers hear an empty list as closed", async ({ page }) => {
+  await open(page);
+  await page.keyboard.press("/");
+  const input = pal(page).getByRole("combobox");
+  await input.fill("theme");
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await input.evaluate((i) => i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true })));
+  await expect(pal(page)).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await input.fill("zzzz");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+});
+
+test("two copies in a row: the first message's timer doesn't take the second one away", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page);
+  await page.clock.install();
+  const copy = async (what: string) => {
+    await page.keyboard.press("/");
+    await pal(page).getByRole("combobox").fill(what);
+    await page.keyboard.press("Enter");
+  };
+  await copy("copy feed");
+  await expect(page.locator(".pal__toast")).toHaveText("Feed URL copied");
+  await page.clock.runFor(2000);
+  await copy("copy status");
+  await expect(page.locator(".pal__toast")).toHaveText("Status summary copied");
+  await page.clock.runFor(1000);
+  await expect(page.locator(".pal__toast")).toHaveText("Status summary copied");
+  await page.clock.runFor(2000);
+  await expect(page.locator(".pal__toast")).toBeHidden();
+});

@@ -49,6 +49,26 @@ test.describe("share a project", () => {
     await ctx.close();
   });
 
+  test("phone: a refused share copies the link instead; closing the sheet says nothing", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", permissions: ["clipboard-read", "clipboard-write"] });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "share", { value: () => Promise.reject(new DOMException("no", (window as unknown as { why?: string }).why ?? "AbortError")) });
+    });
+    await mock(page);
+    await page.goto("/p/Alpha");
+    await loaded(page);
+    const b = page.getByRole("button", { name: "Share a link to Alpha" });
+    await b.click();
+    await page.waitForTimeout(200);
+    await expect(b).toHaveText("Share");
+    await page.evaluate(() => { (window as unknown as { why: string }).why = "NotAllowedError"; });
+    await b.click();
+    await expect(b).toHaveText("Link copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL("/p/Alpha", page.url()).href);
+    await ctx.close();
+  });
+
   test("a name with spaces or symbols gets an encoded link", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const odd = (projects as { name: string }[]).map((p, i) => (i === 0 ? { ...p, name: "Alpha Two/#?" } : p));

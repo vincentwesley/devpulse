@@ -25,7 +25,13 @@ let shown: Item[] = [], sel = 0;
 const toast = el("p", "", "pal__toast", { role: "status", "aria-live": "polite", hidden: "" });
 document.body.appendChild(toast);
 
-const say = (m: string) => { toast.textContent = m; toast.hidden = false; setTimeout(() => { toast.hidden = true; toast.textContent = ""; }, 2500); };
+let toastOff: ReturnType<typeof setTimeout> | undefined; // one timer: an earlier message never takes a later one away
+const say = (m: string) => {
+  toast.textContent = m;
+  toast.hidden = false;
+  clearTimeout(toastOff);
+  toastOff = setTimeout(() => { toast.hidden = true; toast.textContent = ""; }, 2500);
+};
 const copy = (text: string, ok: string) => navigator.clipboard?.writeText(text).then(() => say(ok), () => say("Couldn't copy")) ?? say("Couldn't copy");
 
 /** Projects offered by the palette; called by renderProjects on each load. */
@@ -57,6 +63,7 @@ function paint() {
     li.addEventListener("click", () => choose(i));
     add(list, li);
   });
+  input.setAttribute("aria-expanded", String(shown.length > 0));
   input.setAttribute("aria-activedescendant", shown.length ? `pal-o${sel}` : "");
   hint.textContent = shown.length ? `${shown.length} result${shown.length === 1 ? "" : "s"}` : "No matches";
   list.children[sel]?.scrollIntoView({ block: "nearest" });
@@ -90,12 +97,20 @@ function ensure() {
   add(dlg, input, list, hint, help);
   input.addEventListener("input", filter);
   input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return; // Enter and the arrows belong to the input method while it composes
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (shown.length) { sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length; paint(); }
     } else if (e.key === "Enter") { e.preventDefault(); choose(sel); }
   });
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg!.close(); }); // backdrop
+  // A press on the backdrop closes. The dialog's own edge and the gaps between its parts are not the backdrop, nor is a drag
+  // that only ends there (selecting the typed text with the mouse).
+  let outside = false;
+  dlg.addEventListener("pointerdown", (e) => {
+    const r = dlg!.getBoundingClientRect();
+    outside = e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  });
+  dlg.addEventListener("click", (e) => { if (e.target === dlg && outside) dlg!.close(); });
   document.body.appendChild(dlg);
 }
 

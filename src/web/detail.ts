@@ -72,8 +72,13 @@ export function shareButton(p: Project): [HTMLButtonElement, HTMLElement] {
   b.addEventListener("click", async () => {
     const url = `${location.origin}/p/${encodeURIComponent(p.name)}`;
     if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-      try { await navigator.share({ title: `${p.name} · DevPulse`, url }); } catch { /* closed the sheet: nothing to say */ }
-      return;
+      try {
+        await navigator.share({ title: `${p.name} · DevPulse`, url });
+        return;
+      } catch (e) {
+        // closed the sheet, or it is still open: nothing to say. Refused (some apps' own browsers do that): copy instead.
+        if (["AbortError", "InvalidStateError"].includes((e as DOMException).name)) return;
+      }
     }
     try {
       await navigator.clipboard.writeText(url);

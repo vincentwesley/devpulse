@@ -1,6 +1,8 @@
 import { create, max as dmax, sum } from "d3";
 import { linear, quantize } from "./scale";
 import { add, el, type Heat, type Stats } from "./api";
+import { navLink } from "./nav";
+import { YEAR_PATH } from "./urlstate";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 type Day = Heat["days"][number];
@@ -159,7 +161,10 @@ function weekdays(t: number[]) {
 /** Contributions tile body: heat strip with toggle, then streaks and the weekday bars when stats are available. */
 export function contribTile(h: Heat, stats: Stats | null) {
   const out = el("div", "", "ct");
-  add(out, grid(h.days));
+  const heat = grid(h.days), year = navLink("The year in code", YEAR_PATH, "ct__year");
+  year.dataset.vp = YEAR_PATH; // Back puts the focus here again
+  add(heat.querySelector(".ct__foot")!, year);
+  add(out, heat);
   if (stats) {
     const side = el("div", "", "ct__side");
     add(side, streaks(stats), weekdays(stats.weekdayTotals ?? []));

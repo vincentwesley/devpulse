@@ -8,7 +8,7 @@ import { icon } from "./icons";
 import { navigate } from "./nav";
 import { renderPosts } from "./posts";
 import { renderProjects, showFailing, warmGallery } from "./projects";
-import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
+import { renderRoute, setProjects, setRetry, setStatus, setTotals } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
 import { partFailed, settle, updatedAgo } from "./ui";
@@ -146,6 +146,7 @@ const run = async (slow: boolean) => {
     done("tile-pulse", Promise.all([projects, status]), ([p, st]) => renderPulse(p, st)),
     done("tile-totals", Promise.all([stats, projects]), ([s, p]) => renderTotals(s, p)),
     done("tile-contrib", Promise.all([heat, stats]), ([h, s]) => renderContrib(h, s)),
+    Promise.all([heat, langs, stats]).then(([h, l, s]) => setTotals(h, l, s)).catch(() => {}),
     done("tile-langs", langs, renderLangs),
     done("status", status, (s) => { renderUptime(s); setStatus(s); }),
     done("activity", Promise.all([commits, projects]), ([c, p]) => renderActivity(c, p)),

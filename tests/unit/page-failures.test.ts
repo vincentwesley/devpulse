@@ -22,7 +22,7 @@ describe("pages on a bad day", () => {
     expect(await r.text()).toBe(SHELL);
     expect(await (await get(path, { DB: down }, "HEAD")).text()).toBe("");
   });
-  it.each(["/", "/p/alpha", "/week"])("%s asked too often: the page with 429 and Retry-After, no database read", async (path) => {
+  it.each(["/", "/p/alpha", "/week", "/year"])("%s asked too often: the page with 429 and Retry-After, no database read", async (path) => {
     const r = await get(path, { DB: down, RL: { limit: async () => ({ success: false }) } });
     expect([r.status, r.headers.get("Retry-After"), r.headers.get("Cache-Control"), await r.text()]).toEqual([429, "10", "no-store", SHELL]);
   });

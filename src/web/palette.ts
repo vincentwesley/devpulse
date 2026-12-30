@@ -4,7 +4,7 @@ import { rankBy } from "./hubutil";
 import { focusPaneTitle, navigate } from "./nav";
 import { setLayout } from "./projects";
 import { statusSummary } from "./shell";
-import { toProjectPath, WEEK_PATH } from "./urlstate";
+import { toProjectPath, WEEK_PATH, YEAR_PATH } from "./urlstate";
 
 interface Item { label: string; group: "Project" | "Section" | "Action"; run: () => void }
 
@@ -14,7 +14,7 @@ const SECTIONS: [string, string][] = [
 const SHORTCUTS: [string, string][] = [
   ["/ or Ctrl+K (⌘K on a Mac)", "Open the command palette"], ["?", "Show this help"], ["Up / Down", "Move through results"],
   ["j / k", "Move between projects in the list"], ["f", "Search the project list"], ["v", "Show the projects as a list, gallery, board or timeline (in turn)"], ["Enter", "Run the selected result"],
-  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane, project page or This week"],
+  ["Arrow keys, Home / End", "Move through a chart's days, weeks or bars, or the overview tiles"], ["Esc", "Close the palette, project pane, project page, This week or the year"],
 ];
 
 let projects: Project[] = [];
@@ -46,6 +46,7 @@ function items(): Item[] {
       out.push({ label, group: "Section", run: () => { if (document.body.dataset.view) navigate("/"); document.getElementById(id)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); } });
   out.push(
     { label: "This week: what changed", group: "Action", run: () => navigate(WEEK_PATH) },
+    { label: "The year in code", group: "Action", run: () => navigate(YEAR_PATH) },
     { label: "Toggle theme", group: "Action", run: () => document.querySelector<HTMLButtonElement>("#theme")?.click() },
     { label: "Copy feed URL", group: "Action", run: () => copy(`${location.origin}/feed.xml`, "Feed URL copied") },
     { label: "Copy status summary", group: "Action", run: () => { const s = statusSummary(); if (s) copy(s, "Status summary copied"); else say("No status yet"); } },

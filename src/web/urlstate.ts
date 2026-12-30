@@ -52,9 +52,12 @@ export function parseProjectPath(pathname: string): string | null {
   const m = /^\/p\/([^/]+)\/?$/.exec(pathname);
   return m ? dec(m[1]).slice(0, 120) || null : null;
 }
-/** The hub itself. Any other path that is no project and not /week gets the "Page not found" page. */
+/** The hub itself. Any other path that is no project, not /week and not /year gets the "Page not found" page. */
 export const isHomePath = (pathname: string) => pathname === "/" || pathname === "/index.html";
 /** The page of what changed in the last seven days. */
 export const WEEK_PATH = "/week";
 export const isWeekPath = (pathname: string) => pathname === WEEK_PATH || pathname === `${WEEK_PATH}/`;
+/** One calendar year of work. */
+export const YEAR_PATH = "/year";
+export const isYearPath = (pathname: string) => pathname === YEAR_PATH || pathname === `${YEAR_PATH}/`;
 export const toProjectPath = (name: string) => `/p/${encodeURIComponent(name)}`;

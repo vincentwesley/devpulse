@@ -1,9 +1,9 @@
-import { add, BUSY, el, NODATA, type Commit, type Project, type Res, type Status } from "./api";
+import { add, BUSY, el, errText, NODATA, type Commit, type Heat, type Languages, type Project, type Res, type Stats, type Status } from "./api";
 import { commitsFor, neighbours, openIncidentRepos, siteFor } from "./hubutil";
 import { closeDetail, focusPaneTitle, navigate, navLink, openDetail, setRouteHandler, takePaneOpener, wide } from "./nav";
 import { listOrder, markSelected, showTopic, syncList, toggleTopic, topicNow } from "./projects";
 import { partFailed } from "./ui";
-import { isHomePath, isWeekPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH } from "./urlstate";
+import { isHomePath, isWeekPath, isYearPath, parseProjectPath, parseUrl, toProjectPath, WEEK_PATH, YEAR_PATH } from "./urlstate";
 
 const TITLE = "DevPulse";
 const DESC = "Live health of the projects vincentwesley ships: uptime, CI, activity.";
@@ -40,6 +40,19 @@ const needWeek = () => {
   if (!W && !loadingW && !lost()) { loadingW = true; import("./week").then((m) => { W = m; lostAt = null; renderRoute(); }, () => { loadingW = false; failedPart(); }); }
   return W;
 };
+
+let Y: typeof import("./year") | undefined;
+let loadingY = false;
+const needYear = () => {
+  if (!Y && !loadingY && !lost()) { loadingY = true; import("./year").then((m) => { Y = m; lostAt = null; renderRoute(); }, () => { loadingY = false; failedPart(); }); }
+  return Y;
+};
+/** What /year needs besides the projects; null until each has loaded. */
+let totals: { heat: Res<Heat>; langs: Res<Languages>; stats: Res<Stats> } | null = null;
+export function setTotals(heat: Res<Heat>, langs: Res<Languages>, stats: Res<Stats>) {
+  totals = { heat, langs, stats };
+  if (isYearPath(location.pathname)) renderRoute();
+}
 
 const pp = () => document.getElementById("pp")!;
 const pane = () => document.getElementById("detail-pane")!;
@@ -268,33 +281,51 @@ function paintBroken(title: string) {
   root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
 }
 
-/** /week: the same full page on every width. `shown` holds the path, which no project name can be. */
-function paintWeek() {
+/** /week and /year: the same full page on every width. `shown` holds the path, which no project name can be. `build` is null while
+ *  something it needs is still loading; its key says when the content changed. */
+function paintOwn(path: string, title: string, desc: string, build: (() => [string, HTMLElement]) | null) {
   const root = pp();
   document.body.dataset.view = "project";
   root.hidden = false;
-  if (projState !== "loading" && !needWeek() && lost()) return paintBroken("This week");
-  if (projState === "loading" || !needWeek()) {
+  if (projState !== "loading" && !build && lost()) return paintBroken(title);
+  if (!build) {
     root.setAttribute("aria-busy", "true");
     if (shown !== "") { const k = el("div", "", "skel body", { "aria-hidden": "true" }); add(k, el("i"), el("i"), el("i")); root.replaceChildren(back(), k); }
     shown = "";
     return;
   }
-  const w = W!.weekOf(ps, commits, status, Date.now());
-  const key = JSON.stringify([projState, w.from.slice(0, 10), w.rows, w.quiet]), fresh = shown !== WEEK_PATH;
-  if (!fresh && (key === pageKey || (root.contains(document.activeElement) && !document.activeElement!.matches("h1")))) return;
+  const fresh = shown !== path;
+  if (!fresh && root.contains(document.activeElement) && !document.activeElement!.matches("h1")) return;
+  const [key, content] = build();
+  if (!fresh && key === pageKey) return;
   const hadFocus = root.contains(document.activeElement);
   root.removeAttribute("aria-busy");
-  shown = WEEK_PATH;
+  shown = path;
   pageKey = key;
   const page = el("div", "", "pp");
-  add(page, back(), W!.weekEl(w, projState, projBusy), navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end"));
+  add(page, back(), content, navLink("← Back to all projects", "/", "hs-btn hub-btn hub-btn--alt pp-back pp-back--end"));
   root.replaceChildren(page);
   if (fresh || hadFocus) root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   if (!fresh) return;
-  head(`This week · ${TITLE}`, "What changed across the projects in the last seven days.");
-  live.textContent = "This week";
+  head(`${title} · ${TITLE}`, desc);
+  live.textContent = title;
   scrollTo(0, 0);
+}
+function paintWeek() {
+  const ready = projState !== "loading" && needWeek();
+  paintOwn(WEEK_PATH, "This week", "What changed across the projects in the last seven days.", ready ? () => {
+    const w = W!.weekOf(ps, commits, status, Date.now());
+    return [JSON.stringify([projState, w.from.slice(0, 10), w.rows, w.quiet]), W!.weekEl(w, projState, projBusy)];
+  } : null);
+}
+function paintYear() {
+  const ready = projState !== "loading" && totals && needYear();
+  paintOwn(YEAR_PATH, "The year in code", "One year of work: busiest weeks, projects started, languages, and a picture to share.", ready ? () => {
+    const { heat, langs, stats } = totals!, bad = heat.state === "error" ? heat : null;
+    const y = Y!.yearOf(Y!.yearFor(Date.now()), heat.state === "ok" ? heat.data.days : [], ps, stats.state === "ok" ? stats.data : null, Date.now());
+    const l = langs.state === "ok" ? langs.data : null;
+    return [JSON.stringify([bad, y.total, y.last, y.months, y.hidden, y.live, y.started.map((p) => [p.name, p.cover]), l]), Y!.yearEl(y, l, bad && errText(bad))];
+  } : null);
 }
 
 /** An address the hub doesn't have. The projects to try come in once they have loaded. */
@@ -322,6 +353,7 @@ export function renderRoute(fromHistory = false) {
   if (legacy && parseProjectPath(location.pathname) === null) history.replaceState(history.state, "", toProjectPath(legacy));
   syncList(fromHistory);
   if (isWeekPath(location.pathname)) { closePane(); return paintWeek(); }
+  if (isYearPath(location.pathname)) { closePane(); return paintYear(); }
   const name = parseProjectPath(location.pathname);
   const p = name === null ? undefined : ps.find((x) => x.name === name);
   if (name !== null && wide() && (projState === "loading" || p)) {

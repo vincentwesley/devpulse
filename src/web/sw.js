@@ -67,7 +67,7 @@ self.addEventListener("fetch", (e) => {
   else if (u.pathname.startsWith("/img/")) e.respondWith(imgFirst(e, r));
   else if (u.pathname === "/logo-init.js") // blocks the first paint: the saved one at once, a newer one for next time
     e.respondWith(caches.match(r).then((hit) => { const net = keep(u.pathname).catch(() => {}); if (hit) e.waitUntil(net); return hit ?? fetch(r); }));
-  else if (r.mode === "navigate" && (u.pathname.startsWith("/p/") || u.pathname === "/week")) // project page, This week: network, else the saved "/" shell (same app)
+  else if (r.mode === "navigate" && (u.pathname.startsWith("/p/") || u.pathname === "/week" || u.pathname === "/year")) // project page, This week, the year: network, else the saved "/" shell (same app)
     e.respondWith(networkFirst(e, r, PAGE, "/", false));
   else if (r.mode === "navigate" && u.pathname === "/") e.respondWith(networkFirst(e, r, PAGE, "/"));
 });

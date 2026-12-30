@@ -103,6 +103,7 @@
 .heat .l4, .heat-legend .l4 { fill: var(--accent); background: var(--accent); }
 .months { font: 12px var(--font-data); fill: var(--fg-muted); }
 .ct__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); margin-top: var(--s2); }
+.ct__year { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font: 400 var(--fs-meta)/1.4 var(--font-data); }
 .heat-legend { display: flex; align-items: center; gap: var(--s1); font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); }
 .heat-legend i { width: 12px; height: 12px; background: var(--border-soft); }
 .ct__foot .meta { margin: 0; }

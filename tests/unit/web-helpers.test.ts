@@ -5,7 +5,7 @@ import { pct } from "../../src/web/languages";
 import { barCls, dayText, fmtDuration } from "../../src/web/status";
 import { windowDays } from "../../src/web/heatmap";
 import { updatedAgo } from "../../src/web/ui";
-import { ciFromState, initialOf, tileColors } from "../../src/web/hubutil";
+import { ciFromState, tileColors } from "../../src/web/hubutil";
 import type { Stats } from "../../src/web/api";
 
 // Pure front-end helpers that had no unit test (Builder Inbox Order 95). The DOM around them is covered by e2e.
@@ -102,11 +102,8 @@ describe("CI chip and cover tile", () => {
     expect(ciFromState("ERROR")?.cls).toBe("failure");
     expect(ciFromState("EXPECTED")?.cls).toBe("pending");
   });
-  it("tile colours accept only #rrggbb, and the initial skips symbols", () => {
+  it("tile colours accept only #rrggbb", () => {
     expect(tileColors([{ color: "#3178c6" }, { color: "red; background:url(x)" }])).toEqual(["#3178c6", "var(--accent)"]);
     expect(tileColors(undefined)).toEqual(["var(--accent)", "var(--fx-2)"]);
-    expect(initialOf("_my-tool")).toBe("M");
-    expect(initialOf("ñandu")).toBe("Ñ");
-    expect(initialOf("--")).toBe("?");
   });
 });

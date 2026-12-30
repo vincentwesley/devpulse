@@ -1,0 +1,23 @@
+/* Gallery view of the project list (gallery.ts): loaded with it. Shares the board's card (views.css). */
+.gl { display: grid; gap: var(--s5); }
+.gl-sec { display: grid; gap: var(--s3); min-width: 0; }
+.gl-sec .vw-colh { justify-content: flex-start; padding-bottom: var(--s1); border-bottom: var(--rule-strong); }
+/* three across on a desktop, two on a tablet or beside an open project, one on a phone */
+.gl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr)); gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.gl-card { grid-template-rows: auto 1fr; gap: 0; padding: 0; overflow: hidden; }
+.gl-card .sc-media { border-bottom: var(--rule-strong); object-position: top; }
+.gl-body { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s2); min-width: 0; padding: var(--s3); }
+.gl-card .lg-name { font-size: 1.125rem; white-space: normal; overflow-wrap: anywhere; }
+.gl-blurb { -webkit-line-clamp: 3; line-clamp: 3; }
+.gl-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); margin-top: var(--s1); }
+.gl-acts { display: flex; gap: var(--s2); margin-left: auto; }
+/* above the name link, which covers the whole card */
+.gl-btn { position: relative; z-index: 1; box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 0 var(--s3); font-size: var(--fs-meta); text-decoration: none; }
+.gl-btn--alt { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); }
+@media (pointer: fine) and (min-width: 769px) { .gl-btn { min-height: 36px; } }
+@media (hover: hover) { .gl-btn--alt:hover { color: var(--accent); } }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .gl-card .sc-media { transition: transform 420ms var(--ease-out); }
+  .gl-card:hover .sc-media { transform: scale(1.03); }
+}
+@media print { .gl-acts { display: none; } }

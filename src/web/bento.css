@@ -40,9 +40,7 @@
 .ft__media { max-height: 11rem; }
 /* From 600px the placeholder takes the same box as a cover image, so a cover that fails (or a project without one)
    never changes the tile's height after it has drawn. */
-.ft__tile { display: grid; place-items: center; }
 @media (max-width: 599.98px) { .ft__tile { aspect-ratio: auto; height: 7.5rem; } } /* phones: a short placeholder (the tile is one column) */
-.ft__initial { font: 700 2.5rem/1 var(--font-head); color: var(--fg); opacity: 0.85; }
 @media (min-width: 900px) { .ft__media { max-height: 10rem; } } /* beside Pulse and Totals: the cover is a banner here, cropped to fit the two rows */
 .ft__body { display: flex; flex-direction: column; gap: var(--s3); flex: 1; min-width: 0; }
 .ft__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
@@ -105,6 +103,7 @@
 .heat .l4, .heat-legend .l4 { fill: var(--accent); background: var(--accent); }
 .months { font: 12px var(--font-data); fill: var(--fg-muted); }
 .ct__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); margin-top: var(--s2); }
+.ct__year { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font: 400 var(--fs-meta)/1.4 var(--font-data); }
 .heat-legend { display: flex; align-items: center; gap: var(--s1); font: 400 var(--fs-meta)/1 var(--font-data); color: var(--fg-muted); }
 .heat-legend i { width: 12px; height: 12px; background: var(--border-soft); }
 .ct__foot .meta { margin: 0; }

@@ -31,7 +31,7 @@ const cutOff = (page: Page) =>
       .map((el) => `${el.tagName}.${typeof el.className === "string" ? el.className : ""}: ${(el.textContent ?? "").trim().slice(0, 40)}`);
   });
 
-for (const url of ["/", "/?view=active", "/?highlights=1"])
+for (const url of ["/", "/?view=active", "/?view=gallery", "/?highlights=1"])
   test(`200% text stays on a phone's screen: ${url}`, async ({ page }) => {
     await open(page, url);
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");

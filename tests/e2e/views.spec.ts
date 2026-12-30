@@ -191,12 +191,14 @@ test("search highlights its matches in the list, the board and the timeline, and
   }
 });
 
-test("v shows the list as a board, a timeline, then a list again; not while typing", async ({ page }) => {
+test("v shows the list as a gallery, a board, a timeline, then a list again; not while typing", async ({ page }) => {
   await open(page);
   await page.locator("body").click({ position: { x: 2, y: 2 } });
   await page.keyboard.press("v");
+  await expect(viewBtn(page, "Gallery")).toHaveAttribute("aria-pressed", "true");
+  await expect(viewBtn(page, "Gallery")).toBeFocused();
+  await page.keyboard.press("v");
   await expect(viewBtn(page, "Board")).toHaveAttribute("aria-pressed", "true");
-  await expect(viewBtn(page, "Board")).toBeFocused();
   await page.keyboard.press("v");
   await expect(viewBtn(page, "Timeline")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("v");

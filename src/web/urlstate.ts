@@ -6,7 +6,7 @@ export interface UrlState { q: string; sort: Sort; lang: string; status: StatusF
 export type Group = "" | "series";
 const SORTS: Sort[] = ["showcase", "active", "stars", "name", "status", "lang", "ci", "uptime"];
 const STATUSES: StatusFilter[] = ["all", "live", "failing", "wip"];
-const ALT_LAYOUTS: Layout[] = ["board", "timeline"]; // ?view=; "list" is the default and never written
+const ALT_LAYOUTS: Layout[] = ["gallery", "board", "timeline"]; // ?view=; "list" is the default and never written
 const LEGACY_STATUS: Record<string, StatusFilter> = { up: "live", down: "failing" }; // old ?status=up|down links
 export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "showcase", lang: "", status: "all", hl: false, topic: "", layout: "list", group: "" };
 
@@ -52,9 +52,12 @@ export function parseProjectPath(pathname: string): string | null {
   const m = /^\/p\/([^/]+)\/?$/.exec(pathname);
   return m ? dec(m[1]).slice(0, 120) || null : null;
 }
-/** The hub itself. Any other path that is no project and not /week gets the "Page not found" page. */
+/** The hub itself. Any other path that is no project, not /week and not /year gets the "Page not found" page. */
 export const isHomePath = (pathname: string) => pathname === "/" || pathname === "/index.html";
 /** The page of what changed in the last seven days. */
 export const WEEK_PATH = "/week";
 export const isWeekPath = (pathname: string) => pathname === WEEK_PATH || pathname === `${WEEK_PATH}/`;
+/** One calendar year of work. */
+export const YEAR_PATH = "/year";
+export const isYearPath = (pathname: string) => pathname === YEAR_PATH || pathname === `${YEAR_PATH}/`;
 export const toProjectPath = (name: string) => `/p/${encodeURIComponent(name)}`;

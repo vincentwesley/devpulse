@@ -72,7 +72,7 @@ test("cover image when set, generated tile when missing or a placeholder", async
   await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
   await page.goto("/p/Beta%20%3Cb%3Ex%3C%2Fb%3E");
   await expect(page.locator("#pp img")).toHaveCount(0);
-  await expect(page.locator("#pp .sc-tile .sc-initial")).toHaveText("B");
+  await expect(page.locator("#pp .sc-tile .art__name")).toHaveText("Beta <b>x</b>");
 });
 
 test("README renders as inert text; links are https only", async ({ page }) => {

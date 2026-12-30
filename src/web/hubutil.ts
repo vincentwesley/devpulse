@@ -174,8 +174,6 @@ export function tileColors(langs: { color: string | null }[] | undefined): [stri
 /** CSS background for a tile from `tileColors`. */
 export const tileBackground = ([a, b]: [string, string]) =>
   `linear-gradient(135deg, color-mix(in srgb, ${a} 55%, var(--bg)), color-mix(in srgb, ${b} 30%, var(--bg)))`;
-/** First letter or digit of a name, upper-cased; "?" when there is none. */
-export const initialOf = (name: string) => (Array.from(name).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? "?").toUpperCase();
 
 export interface ReadmeBlock { kind: "p" | "li"; text: string }
 const BULLET = /^(?:[-*•]|\d{1,3}[.)])\s+/;

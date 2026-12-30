@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Project, Stats, Status } from "../../src/web/api";
 import { ageShort, featuredFacts, incidentRepos, pickFeatured, pulseCounts, pulseReadout, pulseState } from "../../src/web/bento";
 import { totalsItems } from "../../src/web/hero";
-import { windowDays } from "../../src/web/heatmap";
+import { stepFor, windowDays } from "../../src/web/heatmap";
 
 const P = (o: Partial<Project>) => ({ repo: "o/a", name: "a", url: null, up: null, ci: null, ciState: null, uptime30d: null, pushedAt: null, featured: false, ...o }) as Project;
 const NOW = Date.parse("2026-10-25T12:00:00Z");
@@ -70,6 +70,14 @@ describe("heat windowing", () => {
     expect(Math.ceil(w.length / 7)).toBeLessThanOrEqual(26);
     expect(windowDays(days(10), 26)).toHaveLength(10);
     expect(windowDays([], 26)).toEqual([]);
+  });
+
+  it("squares fill the room there is, never under 14 px or over 28 px apart", () => {
+    expect(stepFor(742, 26)).toBe(28);
+    expect(stepFor(600, 26)).toBe(23);
+    expect(stepFor(318, 26)).toBe(14); // a phone: the map scrolls a little
+    expect(stepFor(1100, 53)).toBe(20);
+    expect(stepFor(-8, 26)).toBe(14); // not on the page yet
   });
 });
 

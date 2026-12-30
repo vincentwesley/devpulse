@@ -87,4 +87,9 @@ describe("/p/<name> social tags", () => {
     expect(t).toContain('<link rel="canonical" href="https://h/week">');
     expect(await (await route(new Request("https://h/week", { method: "HEAD" }), env({}), "/week"))!.text()).toBe("");
   });
+  it("/year has its own title and preview, and needs no database", async () => {
+    const r = await route(new Request("https://h/year"), env({}), "/year"), t = await r!.text();
+    expect(t).toContain("<title>The year in code · DevPulse</title>");
+    expect(t).toContain('<link rel="canonical" href="https://h/year">');
+  });
 });

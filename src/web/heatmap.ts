@@ -1,6 +1,8 @@
 import { create, max as dmax, sum } from "d3";
 import { linear, quantize } from "./scale";
 import { add, el, type Heat, type Stats } from "./api";
+import { navLink } from "./nav";
+import { YEAR_PATH } from "./urlstate";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 type Day = Heat["days"][number];
@@ -16,12 +18,9 @@ export function windowDays(days: Day[], weeks: number): Day[] {
   return days.slice(Math.max(0, days.length - ((weeks - 1) * 7 + lastDow + 1)));
 }
 
-// Default view follows the viewport (26 weeks on phones, full year on desktop) until the visitor picks one.
-let full: boolean | null = null;
-let redraw: (() => void) | null = null;
-let mq: MediaQueryList | undefined;
-const phone = () => (mq ??= matchMedia("(max-width: 639.98px)"));
-let listening = false;
+let full = false; // opens on the last 26 weeks, where the work is; the visitor's pick is kept until the page is loaded again
+/** Pixels from one square to the next: as large as the room allows, 14 (the map scrolls when even that is too wide) to 28. */
+export const stepFor = (room: number, weeks: number) => Math.max(14, Math.min(28, Math.floor(room / weeks)));
 
 function grid(all: Day[]) {
   const out = el("div", "", "ct__heat");
@@ -39,14 +38,15 @@ function grid(all: Day[]) {
   const foot = el("div", "", "ct__foot");
   add(foot, legend, summary);
 
+  let step = 14;
   const draw = () => {
-    const year = full ?? !phone().matches;
-    bYear.setAttribute("aria-pressed", String(year));
-    bWeeks.setAttribute("aria-pressed", String(!year));
-    const days = year ? all : windowDays(all, 26);
-    const cell = 12, step = 14, top = 18;
+    bYear.setAttribute("aria-pressed", String(full));
+    bWeeks.setAttribute("aria-pressed", String(!full));
+    const days = full ? all : windowDays(all, 26);
     const first = new Date(days[0].date + "T00:00:00Z").getUTCDay();
     const weeks = Math.ceil((first + days.length) / 7);
+    step = stepFor(wrap.clientWidth - 8, weeks); // 8: the padding that keeps the focus ring inside
+    const cell = step - 2, top = 18;
     const total = sum(days, (d) => d.count);
     const max = dmax(days, (d) => d.count) ?? 0;
     const level = quantize([1, Math.max(2, max + 1)], [1, 2, 3, 4]);
@@ -91,7 +91,7 @@ function grid(all: Day[]) {
         nodes[n].focus();
       });
     wrap.replaceChildren(svg.node() as unknown as SVGElement);
-    summary.textContent = `${total.toLocaleString("en")} in ${year ? "the last year" : "26 weeks"}`;
+    summary.textContent = `${total.toLocaleString("en")} in ${full ? "the last year" : "26 weeks"}`;
     readout.textContent = "Tap or focus a day for details.";
     wrap.scrollLeft = wrap.scrollWidth; // start at the most recent week
     fade();
@@ -104,11 +104,17 @@ function grid(all: Day[]) {
   wrap.addEventListener("scroll", fade, { passive: true });
   bWeeks.addEventListener("click", () => { full = false; draw(); });
   bYear.addEventListener("click", () => { full = true; draw(); });
-  redraw = draw;
-  if (!listening) { listening = true; phone().addEventListener("change", () => full === null && redraw?.()); }
   add(out, seg, wrap, readout, foot);
+  // Fits the squares to the tile once it is on the page, and again when its width changes. The observer runs before the frame is painted, so nothing jumps.
+  let room = -1;
+  new ResizeObserver(() => {
+    if (wrap.clientWidth === room) return;
+    room = wrap.clientWidth;
+    const held = wrap.contains(document.activeElement) && document.activeElement!.getAttribute("aria-label");
+    draw();
+    if (held) for (const r of wrap.querySelectorAll("rect")) if (r.getAttribute("aria-label") === held) r.focus({ preventScroll: true }); // the day you were on keeps the focus
+  }).observe(wrap);
   draw();
-  requestAnimationFrame(() => { wrap.scrollLeft = wrap.scrollWidth; fade(); }); // layout isn't final until attached
   return out;
 }
 
@@ -159,7 +165,10 @@ function weekdays(t: number[]) {
 /** Contributions tile body: heat strip with toggle, then streaks and the weekday bars when stats are available. */
 export function contribTile(h: Heat, stats: Stats | null) {
   const out = el("div", "", "ct");
-  add(out, grid(h.days));
+  const heat = grid(h.days), year = navLink("The year in code", YEAR_PATH, "ct__year");
+  year.dataset.vp = YEAR_PATH; // Back puts the focus here again
+  add(heat.querySelector(".ct__foot")!, year);
+  add(out, heat);
   if (stats) {
     const side = el("div", "", "ct__side");
     add(side, streaks(stats), weekdays(stats.weekdayTotals ?? []));

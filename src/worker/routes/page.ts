@@ -62,8 +62,13 @@ export async function plainPage(req: Request, env: Env, status: number, extra: R
     return null;
   }
 }
+/** Pages with their own address besides the hub and the projects: title and link-preview words. */
+const OWN: Record<string, [string, string]> = {
+  "/week": ["This week", "What changed across the projects in the last seven days."],
+  "/year": ["The year in code", "One year of work: busiest weeks, projects started, languages, and a picture to share."],
+};
 /** Addresses a person opens in a browser: their answer is a page, also when something fails. */
-export const isPage = (pathname: string) => pathname === "/" || pathname === "/week" || pathname.startsWith("/p/");
+export const isPage = (pathname: string) => pathname === "/" || pathname in OWN || pathname.startsWith("/p/");
 const NOJS_SQL = "SELECT repo, name, tagline, description, stage, url, pushed_at FROM projects";
 
 /** GET / -> the SPA shell with the project list in its <noscript>, for visitors with JavaScript off (one D1 read, cached 5 min). */
@@ -77,15 +82,16 @@ async function home(req: Request, env: Env): Promise<Response> {
   return new Response(req.method === "HEAD" ? null : injectNoJs(await shell.text(), () => noJsList(results)), { status: 200, headers });
 }
 
-/** GET /week -> the SPA shell with that page's own title and link preview (no D1 read). */
-async function week(req: Request, env: Env): Promise<Response> {
+/** GET /week and /year -> the SPA shell with that page's own title and link preview (no D1 read). */
+async function own(req: Request, env: Env, pathname: string): Promise<Response> {
   const origin = new URL(req.url).origin;
   const shell = await env.ASSETS.fetch(new Request(new URL("/", origin)));
   if (!shell.ok) return json({ error: "not found" }, 404);
   const headers = new Headers(shell.headers);
   headers.delete("Content-Length"); headers.delete("ETag");
   headers.set("Cache-Control", HTML_CACHE);
-  const html = injectMeta(await shell.text(), { title: "This week · DevPulse", description: "What changed across the projects in the last seven days.", url: `${origin}/week`, image: `${origin}/og.png` });
+  const [title, description] = OWN[pathname];
+  const html = injectMeta(await shell.text(), { title: `${title} · DevPulse`, description, url: `${origin}${pathname}`, image: `${origin}/og.png` });
   return new Response(req.method === "HEAD" ? null : html, { status: 200, headers });
 }
 
@@ -93,7 +99,7 @@ async function week(req: Request, env: Env): Promise<Response> {
 export async function route(req: Request, env: Env, pathname: string): Promise<Response | null> {
   if (req.method !== "GET" && req.method !== "HEAD") return null;
   if (pathname === "/") return home(req, env);
-  if (pathname === "/week") return week(req, env);
+  if (pathname in OWN) return own(req, env, pathname);
   if (!pathname.startsWith("/p/")) return null;
   const name = pathname.slice(3).replace(/\/$/, "");
   const origin = new URL(req.url).origin;

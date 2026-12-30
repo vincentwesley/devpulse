@@ -1,21 +1,18 @@
 import "./ledger.css";
 import { add, el, link, NODATA, type Project } from "./api";
-import { ciOf, initialOf, safeColor, tileBackground, tileColors } from "./hubutil";
+import { coverArt } from "./art";
+import { ciOf, safeColor } from "./hubutil";
 import { navLink } from "./nav";
 import { toProjectPath } from "./urlstate";
 
-/** Generated cover: gradient from the project's language colours + its initial. Decorative. */
-export function tile(p: Project, size: "lg" | "sm") {
-  const t = el("div", "", `sc-media sc-tile sc-media--${size}`, { "aria-hidden": "true" });
-  t.style.background = tileBackground(tileColors(p.languages));
-  add(t, el("span", initialOf(p.name), "sc-initial"));
-  return t;
-}
+type Size = "lg" | "md" | "sm";
+/** Drawn cover (art.ts) for a project with no picture. */
+export const tile = (p: Project, size: Size) => coverArt(p, `sc-media sc-tile sc-media--${size}`);
 
 /** Same-origin cover image with reserved size, or the tile when there is none / it fails to load. */
-export function cover(p: Project, size: "lg" | "sm"): HTMLElement {
+export function cover(p: Project, size: Size): HTMLElement {
   if (!p.cover?.startsWith("/img/")) return tile(p, size);
-  const [w, h] = size === "lg" ? [1200, 630] : [320, 140];
+  const [w, h] = size === "lg" ? [1200, 630] : size === "md" ? [640, 336] : [320, 140];
   // "lg" is the cover at the top of the project page / pane: on phones it is the largest paint, so it loads at once.
   const load: Record<string, string> = size === "lg" ? { loading: "eager", fetchpriority: "high" } : { loading: "lazy" };
   const img = el("img", "", `sc-media sc-media--${size}`, { src: p.cover, alt: "", width: String(w), height: String(h), ...load, decoding: "async" });

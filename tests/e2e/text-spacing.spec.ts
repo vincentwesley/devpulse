@@ -22,7 +22,7 @@ async function open(page: Page, url = "/") {
   await page.addStyleTag({ content: SPACING });
 }
 
-for (const url of ["/", "/?view=board", "/?view=timeline", "/?highlights=1"])
+for (const url of ["/", "/?view=gallery", "/?view=board", "/?view=timeline", "/?highlights=1"])
   test(`wide text spacing at 320px: nothing cut or off the screen: ${url}`, async ({ page }) => {
     await open(page, url);
     expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(320);

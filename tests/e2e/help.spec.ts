@@ -104,6 +104,7 @@ test("the palette closes on a press outside, never on its own edge or when a tex
   await page.keyboard.press("/");
   const input = pal(page).getByRole("combobox");
   await input.fill("theme");
+  await pal(page).evaluate((d) => Promise.all(d.getAnimations().map((x) => x.finished))); // it slides in: measured on the way, its edge would be off by a few pixels
   const box = (await input.boundingBox())!, edge = (await pal(page).boundingBox())!;
   await page.mouse.move(box.x + 60, box.y + box.height / 2);
   await page.mouse.down();

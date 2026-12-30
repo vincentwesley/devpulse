@@ -103,14 +103,31 @@ test("contrib: 26 weeks on phones, range buttons follow state, readout, streaks"
   await expect(weeks).toHaveAttribute("aria-pressed", "true");
 });
 
-test("contrib: desktop defaults to the full year and toggles to 26 weeks", async ({ page }) => {
+test("contrib: a computer opens on 26 weeks too, with squares that fill the tile; Full year is one press away", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);
-  await expect(page.locator("#tile-contrib .heat rect")).toHaveCount(365);
-  const c = page.locator("#tile-contrib");
-  await expect(c.getByRole("button", { name: "Full year" })).toHaveAttribute("aria-pressed", "true");
-  await c.getByRole("button", { name: "26 weeks" }).click();
-  expect(await page.locator("#tile-contrib .heat rect").count()).toBeLessThanOrEqual(26 * 7);
+  const c = page.locator("#tile-contrib"), cells = c.locator(".heat rect"), wrap = c.locator(".heat-wrap");
+  await expect(c.getByRole("button", { name: "26 weeks" })).toHaveAttribute("aria-pressed", "true");
+  expect(await cells.count()).toBeLessThanOrEqual(26 * 7);
+  expect((await cells.last().boundingBox())!.width).toBeGreaterThanOrEqual(24);
+  const fills = () => wrap.evaluate((w) => w.querySelector("svg")!.getBoundingClientRect().width / w.clientWidth);
+  expect(await fills()).toBeGreaterThan(0.9);
+  expect(await fills()).toBeLessThanOrEqual(1);
+  await c.getByRole("button", { name: "Full year" }).click();
+  await expect(cells).toHaveCount(365);
+  await expect(c.locator(".ct__foot")).toContainText("in the last year");
+});
+
+test("contrib: a window that gets narrower redraws the squares and keeps the day that has the focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  const cells = page.locator("#tile-contrib .heat rect");
+  await cells.last().focus();
+  await page.keyboard.press("ArrowLeft");
+  const day = await page.locator(":focus").getAttribute("aria-label");
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect.poll(async () => (await cells.last().boundingBox())!.width).toBeLessThan(24);
+  await expect(page.locator(":focus")).toHaveAttribute("aria-label", day!);
 });
 
 test("contrib: year view fades on its scrollable edges only", async ({ page }) => {

@@ -142,6 +142,7 @@ test("heatmap range: two pressed-state buttons; month labels never overlap", asy
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);
   const grp = page.getByRole("group", { name: "Heatmap range" });
+  await grp.getByRole("button", { name: "Full year" }).click();
   await expect(grp.getByRole("button", { name: "Full year" })).toHaveAttribute("aria-pressed", "true");
   const xs = await page.locator("#tile-contrib .months").evaluateAll((ts) => ts.map((t) => (t as unknown as SVGTextElement).getBBox()).map((b) => [b.x, b.x + b.width]));
   for (let i = 1; i < xs.length; i++) expect(xs[i][0]).toBeGreaterThanOrEqual(xs[i - 1][1]);

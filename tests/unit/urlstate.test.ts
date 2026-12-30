@@ -21,8 +21,9 @@ describe("url state", () => {
     expect(p).toBe("My App");
     expect(toHash("")).toBe("");
   });
-  it("reads ?view= for the board and timeline, list otherwise", () => {
+  it("reads ?view= for the gallery, board and timeline, list otherwise", () => {
     expect(parseUrl("?view=board", "").layout).toBe("board");
+    expect(parseUrl("?view=gallery", "").layout).toBe("gallery");
     expect(parseUrl("?view=timeline&q=x", "").layout).toBe("timeline");
     expect(parseUrl("?view=list", "").layout).toBe("list");
     expect(parseUrl("?view=<script>", "").layout).toBe("list");

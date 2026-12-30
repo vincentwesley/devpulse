@@ -1,9 +1,10 @@
 /* Board and Timeline views of the project list (views.ts). Tokens only; hover under (hover:hover); motion gated. */
 
 /* ---- view switch (in the ledger toolbar) ---- */
-.lg-views { display: flex; gap: 0; }
+.lg-views { display: flex; flex-wrap: wrap; gap: 0; }
 .lg-views .lg-chip + .lg-chip { margin-left: -1px; }
 .lg-views .lg-chip[aria-pressed="true"] { position: relative; z-index: 1; }
+@media (max-width: 22rem) { .lg-views .lg-chip { padding-inline: var(--s2); } } /* four views on one row at 320px */
 .lg-table[hidden], .lg-alt[hidden] { display: none; }
 /* Board and Timeline have no column headers: the Sort select shows at every width */
 .lg--alt .lg-sortsel { display: flex; }

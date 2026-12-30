@@ -44,9 +44,11 @@ body[data-view="project"] #pp { min-height: 100vh; min-height: 100svh; align-con
 .sc-body h3 { font-size: 1.25rem; }
 .sc-pills { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .sc-media { display: block; width: 100%; height: auto; aspect-ratio: 40 / 21; object-fit: cover; background: var(--border); }
-.sc-tile { position: relative; display: grid; place-items: center; overflow: hidden; }
-.sc-tile::before { content: ""; position: absolute; inset: 0; opacity: 0.25; background: repeating-linear-gradient(0deg, transparent 0 11px, var(--bg) 11px 12px), repeating-linear-gradient(90deg, transparent 0 11px, var(--bg) 11px 12px); }
-.sc-initial { position: relative; font: 400 4rem var(--font-label); line-height: 1; color: var(--fg); text-shadow: 0 0 1.2rem color-mix(in srgb, var(--firefly) 70%, transparent), 3px 3px 0 var(--bg); }
+/* a drawn cover (art.ts): the name on a plate, its colours behind, its weeks of work along the bottom */
+.art { position: relative; display: grid; place-items: center; overflow: hidden; container-type: inline-size; }
+.art::before { content: ""; position: absolute; inset: 0; opacity: 0.25; background: repeating-linear-gradient(0deg, transparent 0 11px, var(--bg) 11px 12px), repeating-linear-gradient(90deg, transparent 0 11px, var(--bg) 11px 12px); }
+.art__bars { position: absolute; inset: auto 0 0; width: 100%; height: 55%; fill: var(--fg); opacity: 0.28; }
+.art__name { position: relative; max-width: 86%; box-sizing: border-box; padding: 0.3em 0.6em; font: 700 clamp(1rem, 8cqi, 2.25rem)/1.15 var(--font-head); color: var(--fg); background: var(--bg); border: var(--rule-strong); overflow-wrap: anywhere; text-align: center; }
 
 /* ---- ledger ---- */
 #ledger { container-type: inline-size; }
@@ -214,7 +216,6 @@ mark.hl { color: inherit; background: color-mix(in srgb, var(--accent) 32%, tran
 /* Very large text on a phone (under 19rem of width: about 120% text and up at 360px). The view chips wrap, and each
    project row puts its CI badge, last push and uptime under the name, one per line, so nothing runs past the screen. */
 @media (max-width: 18.99rem) {
-  .lg-views { flex-wrap: wrap; }
   .lg-table tr.proj { grid-template-columns: 1.5rem minmax(0, 1fr); }
   .lg-table tr.proj .c-ci, .lg-table tr.proj .c-push, .lg-table tr.proj .c-up { grid-column: 2; grid-row: auto; white-space: normal; }
   .lg-name { overflow-wrap: anywhere; line-height: 1.3; padding-block: var(--s2); }

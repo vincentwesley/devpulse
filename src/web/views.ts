@@ -4,11 +4,11 @@ import { relTime, rowState, safeColor, STATE_TEXT } from "./hubutil";
 import { seriesOf } from "./tiers";
 import { toProjectPath } from "./urlstate";
 
-// Other ways to see the project list: a board by stage (where each project is) and a timeline (when each one ran).
-// Both draw the list the ledger already filtered and sorted, so search, chips, language, topic and "Show only these" apply.
+// Other ways to see the project list: a board by stage (where each project is) and a timeline (when each one ran). The gallery is in gallery.ts.
+// All draw the list the ledger already filtered and sorted, so search, chips, language, topic and "Show only these" apply.
 
-export type Layout = "list" | "board" | "timeline";
-export const LAYOUTS: [Layout, string][] = [["list", "List"], ["board", "Board"], ["timeline", "Timeline"]];
+export type Layout = "list" | "gallery" | "board" | "timeline";
+export const LAYOUTS: [Layout, string][] = [["list", "List"], ["gallery", "Gallery"], ["board", "Board"], ["timeline", "Timeline"]]; // gallery.ts draws the gallery
 
 /** Board columns, in the order work moves through them. "" = no stage yet (notes without a `## Status` block). */
 export const STAGES = ["Next", "Planning", "Building", "In review", "Shipped", "Paused", ""] as const;
@@ -79,14 +79,14 @@ export const ACTIVE_DAYS = 30;
 
 export interface ViewCtx { status: Status | null; bad: Set<string>; fresh: Set<string>; q?: string; now?: number; bySeries?: boolean }
 
-const newMark = () => { const n = el("span", "", "lg-new", { title: "Changed since your last visit" }); add(n, "new", el("span", " since your last visit", "sr-only")); return n; };
-function nameLink(p: Project, q = "") {
+export const newMark = () => { const n = el("span", "", "lg-new", { title: "Changed since your last visit" }); add(n, "new", el("span", " since your last visit", "sr-only")); return n; };
+export function nameLink(p: Project, q = "") {
   const a = el("a", "", "lg-name vw-name", { href: toProjectPath(p.name) });
   add(a, marked(p.name, q));
   a.dataset.vp = p.name;
   return a;
 }
-function statusDot(p: Project, bad: Set<string>) {
+export function statusDot(p: Project, bad: Set<string>) {
   const rs = rowState(p, bad);
   const f = document.createDocumentFragment();
   add(f, el("span", "", "dp-status", { "data-s": rs, "aria-hidden": "true" }), el("span", STATE_TEXT[rs], "sr-only"));

@@ -1,9 +1,10 @@
 // Bento strip: Featured, Pulse, Contributions, Totals, Languages. Each renderer fills its #tile-* element.
 import "./bento.css";
 import { add, el, link, show, type Heat, type Languages, type Project, type Res, type Stats, type Status } from "./api";
+import { coverArt } from "./art";
 import { contribTile } from "./heatmap";
 import { totalsTile } from "./hero";
-import { ciFromState, failing, fmtPct, initialOf, relTime, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
+import { ciFromState, failing, fmtPct, relTime, safeColor, sortFilter } from "./hubutil";
 import { langsTile } from "./languages";
 import { byKeyboard, focusPaneTitle, navigate, navLink } from "./nav";
 import { showAttention } from "./shell";
@@ -72,12 +73,7 @@ export function featuredFacts(p: Project, now = Date.now()): [string, string][] 
 const LABEL: Record<S, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress" };
 
 function media(p: Project) {
-  const tile = () => {
-    const t = el("div", "", "ft__media ft__tile", { "aria-hidden": "true" });
-    t.style.background = tileBackground(tileColors(p.languages));
-    add(t, el("span", initialOf(p.name), "ft__initial"));
-    return t;
-  };
+  const tile = () => coverArt(p, "ft__media ft__tile");
   if (!p.cover?.startsWith("/img/")) return tile();
   const img = el("img", "", "ft__media", { src: p.cover, alt: "", width: "1200", height: "630", loading: "eager", decoding: "async", fetchpriority: "high" });
   img.addEventListener("error", () => img.replaceWith(tile()), { once: true });

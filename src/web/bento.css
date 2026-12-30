@@ -40,9 +40,7 @@
 .ft__media { max-height: 11rem; }
 /* From 600px the placeholder takes the same box as a cover image, so a cover that fails (or a project without one)
    never changes the tile's height after it has drawn. */
-.ft__tile { display: grid; place-items: center; }
 @media (max-width: 599.98px) { .ft__tile { aspect-ratio: auto; height: 7.5rem; } } /* phones: a short placeholder (the tile is one column) */
-.ft__initial { font: 700 2.5rem/1 var(--font-head); color: var(--fg); opacity: 0.85; }
 @media (min-width: 900px) { .ft__media { max-height: 10rem; } } /* beside Pulse and Totals: the cover is a banner here, cropped to fit the two rows */
 .ft__body { display: flex; flex-direction: column; gap: var(--s3); flex: 1; min-width: 0; }
 .ft__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }

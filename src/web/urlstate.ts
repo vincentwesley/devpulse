@@ -6,7 +6,7 @@ export interface UrlState { q: string; sort: Sort; lang: string; status: StatusF
 export type Group = "" | "series";
 const SORTS: Sort[] = ["showcase", "active", "stars", "name", "status", "lang", "ci", "uptime"];
 const STATUSES: StatusFilter[] = ["all", "live", "failing", "wip"];
-const ALT_LAYOUTS: Layout[] = ["board", "timeline"]; // ?view=; "list" is the default and never written
+const ALT_LAYOUTS: Layout[] = ["gallery", "board", "timeline"]; // ?view=; "list" is the default and never written
 const LEGACY_STATUS: Record<string, StatusFilter> = { up: "live", down: "failing" }; // old ?status=up|down links
 export const DEFAULT_VIEW: Omit<UrlState, "p"> = { q: "", sort: "showcase", lang: "", status: "all", hl: false, topic: "", layout: "list", group: "" };
 

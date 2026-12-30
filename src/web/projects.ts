@@ -9,6 +9,7 @@ import { lastBars, windowPct } from "./status";
 import { changesSince, sinceText, thisVisit, type Since } from "./since";
 import { isHighlight } from "./tiers";
 import { DEFAULT_VIEW, isHomePath, parseUrl, toProjectPath, toSearch } from "./urlstate";
+import { partFailed } from "./ui";
 import { board, groupBySeries, groupByStage, groupHead, LAYOUTS, timeline, type Layout } from "./views";
 
 // Toolbar state, seeded from the URL, survives the periodic re-render.
@@ -151,12 +152,22 @@ export function showFailing() {
   document.getElementById("projects")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   document.querySelector<HTMLElement>("#ledger .lg-chip[aria-pressed='true']")?.focus({ preventScroll: true });
 }
-/** Show the list as a table, a board by stage or a timeline (palette, view switch). */
+/** Show the list as a table, a gallery, a board by stage or a timeline (palette, view switch). */
 export function setLayout(l: Layout) {
   if (setLayoutNow) setLayoutNow(l);
   else view.layout = l; // list not built yet (a project page opened first): it starts in this view
 }
 let setLayoutNow: ((l: Layout) => void) | null = null;
+// The gallery's code loads the first time it is shown; if its file doesn't come, the page says so and the next try asks again.
+let G: typeof import("./gallery") | undefined, askedG = false;
+const needGallery = () => {
+  if (G || askedG) return G;
+  askedG = true;
+  const shown = () => view.layout === "gallery";
+  import("./gallery").then((m) => { G = m; if (shown()) draw?.(); }, () => { if (shown()) partFailed(); }).finally(() => { askedG = false; });
+};
+/** Fetch it while the page is quiet, so the switch is instant and works offline. */
+export const warmGallery = () => void needGallery();
 /** Toggle a topic filter from the detail pane; returns the active topic. */
 export function toggleTopic(t: string) {
   view.topic = view.topic === t ? "" : t;
@@ -205,7 +216,7 @@ function build(ps: Project[]) {
   for (const [k, label] of SORTS) add(ssel, el("option", label, "", { value: k }));
   const sortBox = el("div", "", "lg-sortsel");
   add(sortBox, el("label", "Sort", "meta", { for: "hub-sort" }), ssel);
-  // List (the table), Board (by stage) or Timeline: one pressed button, kept in the URL as ?view=
+  // List (the table), Gallery (pictures), Board (by stage) or Timeline: one pressed button, kept in the URL as ?view=
   const views = el("div", "", "lg-views", { role: "group", "aria-label": "View as" });
   const viewEls = new Map<Layout, HTMLButtonElement>();
   for (const [k, label] of LAYOUTS) {
@@ -246,7 +257,7 @@ function build(ps: Project[]) {
   sinceBtn.addEventListener("click", () => { onlyNew = !onlyNew; redraw(); });
   add(since, sinceMsg, sinceBtn);
   since.hidden = true;
-  // Board / Timeline: drawn from the same filtered, sorted list as the table.
+  // Gallery / Board / Timeline: drawn from the same filtered, sorted list as the table.
   const alt = el("div", "", "lg-alt");
   add(wrap, since, bar, table, alt);
 
@@ -315,7 +326,8 @@ function build(ps: Project[]) {
     group.setAttribute("aria-pressed", String(bySeries));
     if (!isList) {
       const ctx = { status, bad, fresh: ch?.names ?? new Set<string>(), q: view.q, bySeries };
-      alt.replaceChildren(list.length ? (view.layout === "board" ? board : timeline)(list, ctx) : el("p", "no projects match", "lg-none", { role: "status" }));
+      const make = view.layout === "gallery" ? needGallery()?.gallery : view.layout === "board" ? board : timeline;
+      alt.replaceChildren(list.length && make ? make(list, ctx) : el("p", make ? "no projects match" : "Loading the gallery…", "lg-none", { role: "status" }));
     } else alt.replaceChildren();
     // A column nobody has data for is dropped instead of showing a dash on every row.
     table.classList.toggle("no-spark", !all.some((p) => p.codeFreq?.length));

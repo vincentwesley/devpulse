@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../../src/web/api";
-import { initialOf, readmeBlocks, sortFilter, tileBackground, tileColors } from "../../src/web/hubutil";
+import { skyline } from "../../src/web/art";
+import { readmeBlocks, sortFilter, tileBackground, tileColors } from "../../src/web/hubutil";
 import { parseProjectPath, toProjectPath } from "../../src/web/urlstate";
 
 const mk = (name: string, featured: boolean, pushedAt: string | null) => ({ name, featured, pushedAt, stars: 0, topics: [], up: true }) as unknown as Project;
@@ -16,12 +17,13 @@ describe("tile helpers", () => {
   it("builds a gradient from them", () => {
     expect(tileBackground(["#111111", "#222222"])).toMatch(/^linear-gradient\(135deg, color-mix\(in srgb, #111111 55%.*#222222 30%/);
   });
-  it("picks a readable initial", () => {
-    expect(initialOf("alpha")).toBe("A");
-    expect(initialOf("  <b>x")).toBe("B");
-    expect(initialOf("9lives")).toBe("9");
-    expect(initialOf("---")).toBe("?");
-    expect(initialOf("")).toBe("?");
+  it("draws the weeks of work as a skyline: square root, small weeks still seen, nothing from too little", () => {
+    const wk = (...n: number[]) => n.map((add, i) => ({ week: i, add, del: 0 }));
+    const first = (n: number) => Array(n).fill(0);
+    expect(skyline(wk(100, 0, 25, 1))).toEqual([...first(12), 100, 0, 50, 10]); // a young project: its weeks at the right end
+    expect(skyline([{ week: 1, add: 5, del: 4 }, { week: 2, add: 1_000_000, del: 0 }])).toEqual([...first(14), 6, 100]);
+    expect(skyline(wk(...Array(26).fill(9)))).toEqual(Array(26).fill(100));
+    for (const none of [undefined, [], wk(0, 0), wk(0, 7), wk(-3, -4)]) expect(skyline(none)).toEqual([]);
   });
 });
 

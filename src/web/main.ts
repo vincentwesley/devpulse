@@ -7,7 +7,7 @@ import { renderContrib, renderFeatured, renderLangs, renderPulse, renderTotals }
 import { icon } from "./icons";
 import { navigate } from "./nav";
 import { renderPosts } from "./posts";
-import { renderProjects, showFailing } from "./projects";
+import { renderProjects, showFailing, warmGallery } from "./projects";
 import { renderRoute, setProjects, setRetry, setStatus } from "./projectpage";
 import { renderHealth, setAttnHandler } from "./shell";
 import { renderUptime } from "./status";
@@ -183,7 +183,7 @@ renderRoute(); // /p/<name> direct load: show the page shell now, content once d
 refresh(true).then(() => {
   document.body.dataset.loaded = "1";
   // Lazy chunks arrive once the page is quiet, one after another: motion (enhancement), then detail (so opening a row is instant and offline works).
-  idle(() => import("./motion").then((m) => m.initMotion(document.querySelector("main")!)).then(() => idle(() => { import("./detail").catch(() => {}); })).catch(() => {}));
+  idle(() => import("./motion").then((m) => m.initMotion(document.querySelector("main")!)).then(() => idle(() => { import("./detail").catch(() => {}); warmGallery(); })).catch(() => {}));
 });
 loadPalette().catch(() => {}); // small chunk, requested alongside the data so the first shortcut press finds it ready
 // One timer decides fast vs slow refresh, from timestamps.

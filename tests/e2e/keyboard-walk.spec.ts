@@ -67,6 +67,18 @@ for (const size of [{ width: 640, height: 400 }, { width: 360, height: 700 }])
       expect(stops).toBeGreaterThan(20);
     });
 
+test("an uptime bar on the screen's bottom edge comes fully into sight with its ring when it gets the focus (Firefox left it out of sight)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await open(page);
+  const bar = page.locator(".st__bar[tabindex='0']").first();
+  // Put the bar's top exactly on the bottom edge, where Firefox counted it as already on screen and didn't scroll.
+  await bar.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight));
+  expect(await bar.evaluate((el) => parseFloat(getComputedStyle(el).scrollMarginBottom))).toBeGreaterThanOrEqual(8);
+  await bar.focus();
+  const b = (await bar.boundingBox())!;
+  expect(b.y + b.height).toBeLessThanOrEqual(700 - 4); // room for the 2px ring and its offset
+});
+
 test("every day of the weekday chart shows a ring when focused, days with no commits too", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   // two days without a commit (Sunday and Saturday)

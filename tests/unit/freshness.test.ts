@@ -39,7 +39,7 @@ describe("the calendar call", () => {
   it("runs once after a deploy that adds the month's commits, then only at 00:00 UTC", async () => {
     world.status = 200; world.nodes = [node("A", "alpha")];
     const { env, raw } = mk();
-    raw.exec("INSERT INTO commits_daily VALUES ('2026-10-01', 3)"); // the live database already has its calendar
+    raw.exec("INSERT INTO commits_daily VALUES ('2026-10-04', 3)"); // the live database already has its calendar, up to yesterday
     const queries = stub(), asked = () => queries.splice(0).filter((q) => q.includes("contributionCalendar"));
     await syncGithub(env, at());
     expect(asked()).toHaveLength(1);

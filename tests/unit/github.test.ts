@@ -4,7 +4,7 @@ vi.mock("../../src/worker/config", async (orig) => ({ ...(await orig<typeof impo
 import page from "../fixtures/github/repos-graphql.json";
 import calendar from "../fixtures/github/calendar.json";
 import { isEligible, isHidden, isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
-import { syncGithub } from "../../src/worker/github";
+import { heatmapBehind, syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
@@ -199,6 +199,27 @@ describe("syncGithub", () => {
     expect(calls.some((c) => c.query.includes("contributionCalendar"))).toBe(false);
     await syncGithub(env(db), new Date("2026-10-09T00:00:00Z"));
     expect(calls.some((c) => c.query.includes("contributionCalendar"))).toBe(true);
+  });
+
+  it("heatmap catches up at the next sync when the newest stored day is older than yesterday (UTC)", async () => {
+    const calls = stubGql();
+    const cal = () => calls.filter((c) => c.query.includes("contributionCalendar")).length;
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-08" }] }).db), new Date("2026-10-09T05:00:00Z"));
+    expect(cal()).toBe(0); // yesterday is stored: nothing to catch up
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-07" }] }).db), new Date("2026-10-09T05:00:00Z"));
+    expect(cal()).toBe(1); // the 00 UTC run missed a day: one calendar call on the hour
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-07" }] }).db), new Date("2026-10-09T05:15:00Z"));
+    expect(cal()).toBe(1); // a :15 full sync (fingerprint moved) leaves it to the next hour
+  });
+
+  it("heatmapBehind: only a stored day older than yesterday (UTC) is behind", () => {
+    const at = new Date("2026-12-31T07:15:00Z");
+    expect(heatmapBehind("2026-12-29", at)).toBe(true);
+    expect(heatmapBehind("2026-12-30", at)).toBe(false);
+    expect(heatmapBehind("2026-12-31", at)).toBe(false);
+    expect(heatmapBehind(undefined, at)).toBe(false);
+    expect(heatmapBehind(null, at)).toBe(false);
+    expect(heatmapBehind("2026-12-30", new Date("2027-01-01T00:30:00Z"))).toBe(true); // across the new year
   });
 
   it("pages (<= 3), caps public repos at MAX_REPOS and records the cap", async () => {

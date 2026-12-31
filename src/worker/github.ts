@@ -194,6 +194,10 @@ const listedSince = (r: { commits: { ts: string }[]; commit_count: number }): st
 const RENAMED: (readonly [string, string])[] = [...["projects", "languages", "code_freq", "commits_recent"].map((t) => [t, "repo"] as const),
   ...["uptime_summary", "daily_uptime", "incidents", "checks", "lighthouse"].map((t) => [t, "project"] as const)];
 
+/** True when the newest stored heatmap day is older than yesterday (UTC). Unknown (no row read) counts as not behind. */
+export const heatmapBehind = (last: string | null | undefined, now: Date): boolean =>
+  !!last && last < new Date(now.getTime() - 864e5).toISOString().slice(0, 10);
+
 export async function syncGithub(env: Env, now = new Date()): Promise<void> {
   if (!env.GITHUB_TOKEN) return console.warn("GITHUB_TOKEN missing, skipping GitHub sync");
   const db = env.DB;
@@ -349,9 +353,11 @@ export async function syncGithub(env: Env, now = new Date()): Promise<void> {
     ]),
   ]);
 
-  // (3) heatmap and the month's commits per repo: daily at 00 UTC, or when either was never stored
-  const empty = !(await db.prepare("SELECT (SELECT COUNT(*) FROM commits_daily) > 0 AND (SELECT COUNT(*) FROM meta WHERE key='month') > 0 AS n").first<{ n: number }>())?.n;
-  if ((now.getUTCHours() === 0 && now.getUTCMinutes() === 0) || empty) {
+  // (3) heatmap and the month's commits per repo: daily at 00 UTC, when either was never stored, or on the hour when the newest stored
+  // day is older than yesterday (UTC): a 00 UTC run that failed (a GitHub error, a slot over its budget) then catches up within the
+  // hour instead of leaving the map and the streak a day behind until the next midnight. Every full sync already counts one heatmap call.
+  const have = await db.prepare("SELECT (SELECT COUNT(*) FROM commits_daily) > 0 AND (SELECT COUNT(*) FROM meta WHERE key='month') > 0 AS n, (SELECT MAX(date) FROM commits_daily) AS last").first<{ n: number; last?: string | null }>();
+  if ((now.getUTCHours() === 0 && now.getUTCMinutes() === 0) || !have?.n || (now.getUTCMinutes() === 0 && heatmapBehind(have.last, now))) {
     try {
       const from = new Date(now.getTime() - HEATMAP_DAYS * 864e5).toISOString();
       const cal = await gql<CalendarResp>(env, CAL_QUERY, { login: env.GITHUB_OWNER, from, to: ts, month: new Date(now.getTime() - 30 * 864e5).toISOString() });

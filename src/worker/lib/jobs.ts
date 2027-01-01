@@ -48,6 +48,10 @@ export async function persistExpiry(db: D1Database): Promise<void> {
  *  e.g. ones an older deploy wrote, which would otherwise sit in /api/health forever with a growing age. */
 export const JOBS = ["github", "uptime", "posts", "prune", "loc", "psi"] as const;
 export type JobName = (typeof JOBS)[number];
+
+/** How often the cron runs each job, in minutes (cron.ts). /api/health shows it beside the age, so a weekly job's
+ *  age of a few days reads as on time, not as stuck. The LOC and PSI slots skip that slot's other work, as cron.ts says. */
+export const EVERY_MIN: Record<JobName, number> = { github: 15, uptime: 15, posts: 60, prune: 1440, loc: 1440, psi: 10080 };
 const isJob = (j: string): j is JobName => (JOBS as readonly string[]).includes(j);
 
 export interface JobRow { job: string; last_ok: number | null; last_err_code: string | null; last_err_at: number | null; alerted_at: number | null }
@@ -74,7 +78,7 @@ export function computeHealth(rows: JobRow[], exp: string | null | undefined, t 
     since: since.length ? new Date(Math.min(...since) * 1000).toISOString() : null,
     tokenDaysLeft: daysLeft(exp, t),
     tokenExpires: tokenDay(exp), // the day only, never anything of the token itself
-    jobs: Object.fromEntries(rows.filter((r) => isJob(r.job)).map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
+    jobs: Object.fromEntries(rows.filter((r) => isJob(r.job)).map((r) => [r.job, { ageMin: r.last_ok == null ? null : Math.max(0, Math.floor((t - r.last_ok) / 60)), everyMin: EVERY_MIN[r.job as JobName], ok: r.last_err_code == null && r.last_ok != null, err: r.last_err_code ?? null }])),
   };
 }
 

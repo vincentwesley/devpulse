@@ -4,7 +4,7 @@ import { isoWeek } from "../../src/worker/psi";
 import { computeStats } from "../../src/worker/lib/stats";
 import { fmtDay, windowDays } from "../../src/web/heatmap";
 import { changesSince, nextVisit, sinceText } from "../../src/web/since";
-import { timeAxis } from "../../src/web/views";
+import { tickSide, timeAxis } from "../../src/web/views";
 import { updatedAgo } from "../../src/web/ui";
 import { weekOf } from "../../src/web/week";
 
@@ -78,5 +78,7 @@ describe("the year change on the hub", () => {
     const a = timeAxis([span], JAN_5);
     expect(a.ticks.map((t) => t.label)).toEqual(["Apr 2026", "Jul 2026", "Oct 2026", "Jan 2027"]);
     expect(a.to).toBeGreaterThanOrEqual(JAN_5);
+    // that tick sits right at today, so its label ends at its mark instead of running off the edge (320px, wide spacing)
+    expect(a.ticks.map((t, i) => tickSide(t.at, a, i === 0))).toEqual(["start", "mid", "mid", "end"]);
   });
 });

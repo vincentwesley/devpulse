@@ -121,7 +121,7 @@ Open each within 20 minutes of the deploy (the first sync runs on the next quart
 1. **The list:** https://devpulse.vwesley.workers.dev opens with MossPDF and Editelier at the top (Lead), then DevPulse and MetaLens VGC (Strong). Clearslip is not on it.
 2. **The views:** above the list, a List / Board / Timeline switch. Board shows columns by stage; Timeline shows bars on a dated axis. Each one shows projects, not an empty box.
 3. **One project page:** open MossPDF from the list. Its page has the one-line description, the stage word, a live-site link and a picture (or a generated tile if it has none).
-4. **The hub's own check:** https://devpulse.vwesley.workers.dev/api/health shows `"ok": true`, `"jobs"` > `"github"` with `"ok": true` and `"ageMin"` under 20, `"tokenDaysLeft"` over 14, and `"repos"` > `"capped": false`. `"maybeStale"` and the other `"gaps"` lists may name projects: they are notes, not errors.
+4. **The hub's own check:** https://devpulse.vwesley.workers.dev/api/health shows `"ok": true`, `"jobs"` > `"github"` with `"ok": true` and `"ageMin"` under 20, `"tokenDaysLeft"` over 14, and `"repos"` > `"capped": false`. `"maybeStale"` and the other `"gaps"` lists may name projects: they are notes, not errors. Each job also shows `"everyMin"`, how often the cron runs it: `"psi"` (Lighthouse) runs once a week, on Mondays at 01:00 UTC, and `"loc"` and `"prune"` once a day, so an age of a few days on `"psi"` is on time (`src/worker/lib/jobs.ts:54` [EVERY_MIN]).
 5. **The first sync:** the header says "Updated" a few minutes ago (not hours), and no banner shows above the page (it would say the data is old, or that the GitHub token runs out soon).
 
 If one is off, tell Claude which number, and paste what `/api/health` shows (it holds no secret: counts, names of public repos and job ages only). The table below says where each problem usually comes from.
@@ -163,14 +163,14 @@ Most fixes happen in the project's own repo, not here, and show within 15 minute
 | A session forgets the Status block | That project keeps its old stage and notes date; commits, CI and dates still move | `gaps.staleStage` in `/api/health` after 14 days |
 | The work stays in an unmerged pull request | The hub shows the project as it is on the default branch | Nothing warns you |
 | Tiers change in the tracker only | The order of the list stays the old one | Nothing warns you |
-| The GitHub token expires | Everything from GitHub stays at its last good copy; uptime keeps running | `tokenExpires` in `/api/health` names the day; a banner and one email from 14 days before (`src/worker/lib/jobs.ts:54` [TOKEN_WARN_DAYS], `src/worker/alerts.ts:33` [TOKEN_WARN_DAYS]) |
-| GitHub is down, or a full read fails | The last good copy stays. Nothing is deleted on a failed or half-empty answer (`src/worker/github.ts:288` [answered]) | A "Last updated" banner after 3 hours, and one email (`src/worker/lib/jobs.ts:54` [GITHUB_STALE_S]) |
+| The GitHub token expires | Everything from GitHub stays at its last good copy; uptime keeps running | `tokenExpires` in `/api/health` names the day; a banner and one email from 14 days before (`src/worker/lib/jobs.ts:58` [TOKEN_WARN_DAYS], `src/worker/alerts.ts:33` [TOKEN_WARN_DAYS]) |
+| GitHub is down, or a full read fails | The last good copy stays. Nothing is deleted on a failed or half-empty answer (`src/worker/github.ts:288` [answered]) | A "Last updated" banner after 3 hours, and one email (`src/worker/lib/jobs.ts:58` [GITHUB_STALE_S]) |
 | Only the file read fails | Stage, blurb, cover and links stay as they were; the rest updates, and the files are asked for again 15 minutes later (`src/worker/github.ts:249` [fetchFiles]) | Only the Worker's log |
-| Uptime checks stop | Up or down and the 30-day figure freeze | The same banner and email, after 45 minutes (`src/worker/lib/jobs.ts:54` [UPTIME_STALE_S]) |
+| Uptime checks stop | Up or down and the 30-day figure freeze | The same banner and email, after 45 minutes (`src/worker/lib/jobs.ts:58` [UPTIME_STALE_S]) |
 | Lighthouse calls fail | Old scores stay, or none show | `jobs.psi` in `/api/health` (`src/worker/psi.ts`) |
 | The blog feed fails | The old posts stay (`src/worker/posts.ts:11` [JobError]) | `jobs.posts` in `/api/health` |
 | The database doesn't answer | The hub still opens, says what couldn't load and offers Try again; a browser that has been here before shows its saved copy with a note (`src/worker/api.ts` [failure], `src/web/sw.js`) | `/api/health` shows an error instead of `"ok"` |
-| The cron stops altogether | Everything freezes | The banner still appears, because the page's health check works the ages out itself (`src/worker/lib/jobs.ts:69` [computeHealth]). No email: the cron sends those |
+| The cron stops altogether | Everything freezes | The banner still appears, because the page's health check works the ages out itself (`src/worker/lib/jobs.ts:73` [computeHealth]). No email: the cron sends those |
 | A merge to this repo is not deployed | The hub runs the old code | Nothing warns you. Cloudflare's Builds page for the Worker shows a failed build; without Git builds, deploys are by hand (README, "Deploy"), database update first |
 
 Emails need the `ALERT_TO` secret; without it they are silently off (`src/worker/alerts.ts:21` [ALERT_TO]).

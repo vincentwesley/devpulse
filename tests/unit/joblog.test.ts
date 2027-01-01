@@ -54,6 +54,6 @@ describe("/api/health job error code", () => {
   it("shows the stored code (never a message) next to ok", () => {
     const t = 1_800_000_000;
     const h = computeHealth([{ job: "github", last_ok: t - 3600, last_err_code: "http", last_err_at: t - 60, alerted_at: null }], null, t);
-    expect(h.jobs.github).toEqual({ ageMin: 60, ok: false, err: "http" });
+    expect(h.jobs.github).toEqual({ ageMin: 60, everyMin: 15, ok: false, err: "http" });
   });
 });

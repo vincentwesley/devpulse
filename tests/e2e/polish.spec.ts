@@ -111,6 +111,17 @@ test("mobile: Pulse comes before Featured; the placeholder cover is capped", asy
   expect(f.height).toBeLessThan(520);
 });
 
+test("project page: a summary taken from the README's first paragraph isn't said twice", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const with_ = (o: object) => ({ projects: (projects as Record<string, unknown>[]).map((p) => (p.name === "Alpha" ? { ...p, tagline: null, ...o } : p)) });
+  await open(page, "/p/Alpha", with_({ description: "Alpha is a test project.", readme: "Alpha is a test project.\n\nSecond paragraph." }));
+  await expect(page.locator("#pp .hub-desc")).toHaveText("Alpha is a test project.");
+  await expect(page.locator("#pp .pp-read")).toHaveText("Second paragraph.");
+  await open(page, "/p/Alpha", with_({ description: "Alpha is a test project.", readme: "Alpha is a test project." }));
+  await expect(page.locator("#pp .hub-desc")).toHaveText("Alpha is a test project.");
+  await expect(page.locator("#pp .pp-read")).toHaveCount(0); // nothing left to add: no empty README section
+});
+
 test("README is clamped with a Read more toggle", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const long = Array.from({ length: 12 }, (_, i) => `Line ${i} of a longer readme paragraph.`).join("\n");
@@ -131,6 +142,7 @@ test("heatmap range: two pressed-state buttons; month labels never overlap", asy
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page);
   const grp = page.getByRole("group", { name: "Heatmap range" });
+  await grp.getByRole("button", { name: "Full year" }).click();
   await expect(grp.getByRole("button", { name: "Full year" })).toHaveAttribute("aria-pressed", "true");
   const xs = await page.locator("#tile-contrib .months").evaluateAll((ts) => ts.map((t) => (t as unknown as SVGTextElement).getBBox()).map((b) => [b.x, b.x + b.width]));
   for (let i = 1; i < xs.length; i++) expect(xs[i][0]).toBeGreaterThanOrEqual(xs[i - 1][1]);

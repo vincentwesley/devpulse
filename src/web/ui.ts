@@ -15,6 +15,10 @@ export function updatedAgo(iso: string | null | undefined, now = Date.now()) {
   return `Updated ${Math.floor(m / 1440)}d ago`;
 }
 
+/** A lazy part (the project details, This week, the palette) didn't load: most often its file went away because the hub was updated
+ *  while this page was open. main.ts shows the note with a Reload button. */
+export const partFailed = () => { dispatchEvent(new Event("hub:part")); };
+
 const sec = (id: string) => document.getElementById(id);
 
 /** Put a section back into its loading state (skeleton + aria-busy). */

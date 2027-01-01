@@ -1,16 +1,16 @@
 // Bento strip: Featured, Pulse, Contributions, Totals, Languages. Each renderer fills its #tile-* element.
 import "./bento.css";
 import { add, el, link, show, type Heat, type Languages, type Project, type Res, type Stats, type Status } from "./api";
+import { coverArt } from "./art";
 import { contribTile } from "./heatmap";
 import { totalsTile } from "./hero";
-import { ciFromState, initialOf, safeColor, sortFilter, tileBackground, tileColors } from "./hubutil";
+import { ciFromState, failing, fmtPct, relTime, safeColor, sortFilter } from "./hubutil";
 import { langsTile } from "./languages";
-import { focusPaneTitle, navigate, navLink } from "./nav";
+import { byKeyboard, focusPaneTitle, navigate, navLink } from "./nav";
 import { showAttention } from "./shell";
 import { toProjectPath } from "./urlstate";
 
 type S = "ok" | "attn" | "wip";
-const failing = (p: Project) => p.ci?.conclusion === "failure" || p.ciState === "FAILURE" || p.ciState === "ERROR";
 
 /** Repos with an open incident (the incident names a site; the site names its repo). */
 export function incidentRepos(st: Status | null): Set<string> {
@@ -53,18 +53,27 @@ export function pulseReadout(p: Project, now = Date.now()): string {
   return [p.name, ci ? `CI ${ci}` : "no CI", up, age && `pushed ${age}`].filter(Boolean).join(" · ");
 }
 
-/** Featured: the first `featured` project, else the most recently pushed repo. */
-export const pickFeatured = (ps: Project[]): Project | undefined => sortFilter(ps, "active", "", "all")[0];
+/** Featured: the first project in showcase order (tier, then `featured`, then the most recently pushed). */
+export const pickFeatured = (ps: Project[]): Project | undefined => sortFilter(ps, "showcase", "", "all")[0];
+
+/**
+ * Up to three facts for the Featured tile, in this order: stage, last push, 30-day uptime (only
+ * with a live site), release. Parts with no data are left out, so a bare project shows none.
+ */
+export function featuredFacts(p: Project, now = Date.now()): [string, string][] {
+  const out: [string, string][] = [];
+  if (p.stage) out.push(["Stage", p.stage]);
+  const pushed = relTime(p.pushedAt, now);
+  if (pushed) out.push(["Last push", pushed]);
+  if (p.url && p.uptime30d != null) out.push(["Uptime 30d", fmtPct(p.uptime30d)]);
+  if (p.release?.tag) out.push(["Release", p.release.tag]);
+  return out.slice(0, 3);
+}
 
 const LABEL: Record<S, string> = { ok: "Healthy", attn: "Needs attention", wip: "In progress" };
 
 function media(p: Project) {
-  const tile = () => {
-    const t = el("div", "", "ft__media ft__tile", { "aria-hidden": "true" });
-    t.style.background = tileBackground(tileColors(p.languages));
-    add(t, el("span", initialOf(p.name), "ft__initial"));
-    return t;
-  };
+  const tile = () => coverArt(p, "ft__media ft__tile");
   if (!p.cover?.startsWith("/img/")) return tile();
   const img = el("img", "", "ft__media", { src: p.cover, alt: "", width: "1200", height: "630", loading: "eager", decoding: "async", fetchpriority: "high" });
   img.addEventListener("error", () => img.replaceWith(tile()), { once: true });
@@ -92,6 +101,16 @@ function featured(p: Project) {
       add(ul, li);
     }
     add(b, ul);
+  }
+  const facts = featuredFacts(p);
+  if (facts.length) {
+    const dl = el("dl", "", "ft__facts");
+    for (const [k, v] of facts) {
+      const g = el("div");
+      add(g, el("dt", k), el("dd", v));
+      add(dl, g);
+    }
+    add(b, dl);
   }
   const acts = el("div", "", "ft__acts");
   add(acts, navLink("View project", toProjectPath(p.name), "hs-btn", `View project ${p.name}`));
@@ -125,7 +144,7 @@ function pulse(ps: Project[], open: Set<string>) {
     b.addEventListener("pointerenter", say);
     b.addEventListener("click", (e) => {
       navigate(toProjectPath(p.name));
-      if (e.detail === 0) focusPaneTitle(b); // keyboard on desktop: into the pane; Esc comes back here
+      if (byKeyboard(e)) focusPaneTitle(b); // keyboard on desktop: into the pane; Esc comes back here
     });
     const li = el("li");
     add(li, b);

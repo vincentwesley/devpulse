@@ -4,7 +4,7 @@ vi.mock("../../src/worker/config", async (orig) => ({ ...(await orig<typeof impo
 import page from "../fixtures/github/repos-graphql.json";
 import calendar from "../fixtures/github/calendar.json";
 import { isEligible, isHidden, isHttps, mapCalendar, mapRepos, parseDeps, selectProjects, siteUrl, type GqlRepo } from "../../src/worker/lib/github-parse";
-import { syncGithub } from "../../src/worker/github";
+import { heatmapBehind, syncGithub } from "../../src/worker/github";
 import { route } from "../../src/worker/routes/github";
 import type { Env } from "../../src/worker/env";
 import { fakeDb } from "./_db";
@@ -46,7 +46,7 @@ describe("parsers", () => {
     expect(isHidden("o/vincentwesley")).toBe(false);
     expect(isEligible({ name: "vincentwesley", full_name: "vincentwesley/vincentwesley", archived: false })).toBe(false);
     expect(isEligible({ name: "paddyfield", archived: false })).toBe(false);
-    expect(isEligible({ name: "o/questarchive", archived: false })).toBe(true);
+    expect(isEligible({ name: "o/some-app", archived: false })).toBe(true);
     const r = (name: string, pushed_at: string) => ({ name, full_name: `o/${name}`, homepage: null, pushed_at });
     expect(selectProjects([r("DueReminder", "2026-12-11T00:00:00Z"), r("devpulse", "2026-12-01T00:00:00Z")]).map((x) => x.full_name)).toEqual(["o/devpulse"]);
     const hidden = nodes.map((n) => ({ ...n, nameWithOwner: n.nameWithOwner.replace(/\/metalens$/, "/DueReminder"), name: n.name === "metalens" ? "DueReminder" : n.name }));
@@ -86,14 +86,15 @@ describe("parsers", () => {
   });
 });
 
-/** GraphQL fake: calendar query vs repository pages (`pages` = nodes per page). */
-const stubGql = (pages: unknown[][] = [nodes]) => {
+/** GraphQL fake: calendar query vs repository pages (`pages` = nodes per page); the private list answers in one page. */
+const stubGql = (pages: unknown[][] = [nodes], privMore = false) => {
   const calls: { query: string; variables: { after?: string | null } }[] = [];
   vi.stubGlobal("fetch", async (_u: string, init: RequestInit) => {
     const body = JSON.parse(init.body as string);
     calls.push(body);
     if (body.query.includes("contributionCalendar")) return ok(calendar);
     if (body.query.includes("repository(owner:")) return ok(blobsData(pages.flat() as GqlRepo[], body.query, body.variables)); // repo files
+    if (body.query.includes("privacy:PRIVATE")) return ok({ data: { viewer: { repositories: { pageInfo: { hasNextPage: privMore, endCursor: null }, nodes: (pages.flat() as GqlRepo[]).filter((n) => n.isPrivate).map(listNode) } } } });
     const i = body.variables.after ? Number(body.variables.after) : 0;
     return ok({ data: { viewer: { repositories: { pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) }, nodes: (pages[i] as GqlRepo[]).map(listNode) } } } });
   });
@@ -113,13 +114,13 @@ describe("syncGithub", () => {
     const calls = stubGql();
     const { db, log } = fakeDb();
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(3); // repos + repo files + heatmap (table empty)
+    expect(calls.length).toBe(4); // public repos + private repos + repo files + heatmap (table empty)
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).map((q) => q.args[0])).toEqual(["o/metalens", "o/bare"]);
     const ins = log.find((q) => q.sql.startsWith("INSERT INTO projects"))!;
     expect(ins.args[4]).toBe('["https://www.githubstatus.com"]'); // deps
     expect(ins.args[2]).toBe("https://metalens.example.dev"); // site
     expect(ins.args[15]).toBe("SUCCESS"); // ci_state
-    expect(log.find((q) => q.sql.startsWith("DELETE FROM projects"))?.args).toEqual(["2026-10-09T05:00:00.000Z"]);
+    expect(log.find((q) => q.sql.startsWith("DELETE FROM projects"))?.args).toEqual([JSON.stringify(["o/metalens", "o/bare"])]); // projects that left the list go by name
     expect(log.some((q) => q.sql.includes("ON CONFLICT(sha) DO UPDATE SET repo=excluded.repo") && q.args.length === 12)).toBe(true);
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO languages")).length).toBe(1);
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO totals_private")).map((q) => q.args)).toEqual([["Rust", 4000, "#dea584"], ["TypeScript", 1000, "#3178c6"]]);
@@ -169,7 +170,7 @@ describe("syncGithub", () => {
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
     expect(warn).toHaveBeenCalledWith("repo list graphql 502, retrying once");
     expect(log.some((q) => q.sql.startsWith("INSERT INTO projects"))).toBe(true);
-    expect(real.length).toBe(3); // the retried page, files, heatmap
+    expect(real.length).toBe(4); // the retried page, private repos, files, heatmap
 
     let calls = 0;
     vi.stubGlobal("fetch", async () => { calls++; return new Response("", { status: 504 }); });
@@ -200,20 +201,53 @@ describe("syncGithub", () => {
     expect(calls.some((c) => c.query.includes("contributionCalendar"))).toBe(true);
   });
 
+  it("heatmap catches up at the next sync when the newest stored day is older than yesterday (UTC)", async () => {
+    const calls = stubGql();
+    const cal = () => calls.filter((c) => c.query.includes("contributionCalendar")).length;
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-08" }] }).db), new Date("2026-10-09T05:00:00Z"));
+    expect(cal()).toBe(0); // yesterday is stored: nothing to catch up
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-07" }] }).db), new Date("2026-10-09T05:00:00Z"));
+    expect(cal()).toBe(1); // the 00 UTC run missed a day: one calendar call on the hour
+    await syncGithub(env(fakeDb({ "COUNT(*)": [{ n: 5, last: "2026-10-07" }] }).db), new Date("2026-10-09T05:15:00Z"));
+    expect(cal()).toBe(1); // a :15 full sync (fingerprint moved) leaves it to the next hour
+  });
+
+  it("heatmapBehind: only a stored day older than yesterday (UTC) is behind", () => {
+    const at = new Date("2026-12-31T07:15:00Z");
+    expect(heatmapBehind("2026-12-29", at)).toBe(true);
+    expect(heatmapBehind("2026-12-30", at)).toBe(false);
+    expect(heatmapBehind("2026-12-31", at)).toBe(false);
+    expect(heatmapBehind(undefined, at)).toBe(false);
+    expect(heatmapBehind(null, at)).toBe(false);
+    expect(heatmapBehind("2026-12-30", new Date("2027-01-01T00:30:00Z"))).toBe(true); // across the new year
+  });
+
   it("pages (<= 3), caps public repos at MAX_REPOS and records the cap", async () => {
     const many = (p: number) => Array.from({ length: 50 }, (_, i) => ({ ...nodes[0], nameWithOwner: `o/r${p}-${i}`, name: `r${p}-${i}`, pushedAt: `2026-10-${String(10 + p).padStart(2, "0")}T00:00:${String(i).padStart(2, "0")}Z` }));
     const calls = stubGql([many(0), many(1), many(2), many(3)]);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
     await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
-    expect(calls.length).toBe(3 + 1); // 3 pages + one repo-files call
+    expect(calls.length).toBe(3 + 1 + 1); // 3 public pages + the private list + one repo-files call
     expect(log.filter((q) => q.sql.startsWith("INSERT INTO projects")).length).toBe(MAX_REPOS);
     // 150 eligible public repos fetched, 100 kept, list cut after 3 pages: counts only, no names
     const cap = log.find((q) => q.sql.includes("'repo_cap'"))!;
     expect(JSON.parse(cap.args[0] as string)).toEqual({ shown: MAX_REPOS, eligible: 150, truncated: true });
     expect(cap.args[0]).not.toContain("o/r");
-    // hasNextPage still true after 3 pages: private aggregates are kept, not overwritten
-    expect(log.some((q) => q.sql.includes("totals_private") || q.sql.includes("private_agg"))).toBe(false);
+    // A cut public list no longer holds back the private totals: they come from their own list.
+    expect(log.some((q) => q.sql.includes("private_agg"))).toBe(true);
+  });
+
+  it("asks private repos for counts and languages only, and keeps the old private totals when that list is cut", async () => {
+    const calls = stubGql([nodes], true);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { db, log } = fakeDb({ "COUNT(*)": [{ n: 1 }] });
+    await syncGithub(env(db), new Date("2026-10-09T05:00:00Z"));
+    const priv = calls.find((c) => c.query.includes("privacy:PRIVATE"))!.query;
+    expect(priv).toContain("totalCount");
+    expect(priv).not.toMatch(/messageHeadline|committedDate|description|homepageUrl|object\(/); // no commit text, no files, nothing a project row shows
+    expect(calls.find((c) => c.query.includes("privacy:PUBLIC"))).toBeTruthy();
+    expect(log.some((q) => q.sql.includes("totals_private") || q.sql.includes("private_agg"))).toBe(false); // cut list: old totals stay
   });
 });
 
@@ -245,5 +279,16 @@ describe("mapRepos eligible count", () => {
     const r = mapRepos(many as GqlRepo[], 2);
     expect(r.pub.length).toBe(2);
     expect(r.eligible).toBe(5);
+  });
+});
+
+describe("lighter repo list (cron CPU)", () => {
+  it("builds each commit's address from the repo and id, since the list no longer asks for it", () => {
+    const n = { nameWithOwner: "o/hub", name: "hub", isPrivate: false, repositoryTopics: { nodes: [] }, defaultBranchRef: { target: { history: { totalCount: 1, nodes: [{ oid: "abc123", messageHeadline: "m", committedDate: "2026-10-01T00:00:00Z", author: { name: "a" } }] } } } } as GqlRepo;
+    expect(mapRepos([n]).pub[0].commits[0].url).toBe("https://github.com/o/hub/commit/abc123");
+  });
+  it("treats a missing homepage as no site without parsing it", () => {
+    for (const u of [null, undefined, ""]) expect(isHttps(u)).toBe(false);
+    expect(isHttps("https://x.test")).toBe(true);
   });
 });

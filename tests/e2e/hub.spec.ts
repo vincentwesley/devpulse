@@ -47,7 +47,10 @@ test("ledger: real table, default order, columns", async ({ page }) => {
 test("sort: headers toggle aria-sort and order", async ({ page }) => {
   await open(page);
   const th = (n: string) => page.getByRole("columnheader", { name: n });
+  await expect(th("Last push")).toHaveAttribute("aria-sort", "none"); // the default is the showcase order, no column
+  await th("Last push").getByRole("button").click();
   await expect(th("Last push")).toHaveAttribute("aria-sort", "descending");
+  expect(page.url()).toContain("sort=active");
   await th("Project").getByRole("button").click();
   expect(await names(page)).toEqual(["Alpha", "Beta <b>x</b>", "Gamma", "NoSite"]);
   await expect(th("Project")).toHaveAttribute("aria-sort", "ascending");
@@ -115,6 +118,17 @@ test("keyboard: j/k move rows, Enter opens the pane, f searches, Esc closes", as
   await expect(page.getByRole("searchbox", { name: "Search" })).toBeFocused();
   await page.keyboard.type("jk"); // typing in the field is not a shortcut
   await expect(page.locator(".proj")).toHaveCount(0);
+});
+
+test("Firefox's Enter on a link (click detail 1) still moves focus into the pane", async ({ page }) => {
+  await open(page);
+  // Firefox sends a link opened with Enter as a click with detail 1, which looked like a mouse click before.
+  await page.locator("a.lg-name").first().evaluate((a) => {
+    a.focus();
+    a.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+  await expect(pane(page).getByRole("heading", { level: 3, name: "Alpha" })).toBeFocused();
 });
 
 test("pane: row click fills it, URL /p/<name>, Back closes, Forward reopens, switching keeps one entry", async ({ page }) => {
@@ -219,6 +233,28 @@ test("deep link /p/<name> cold load opens the pane; unknown name is a friendly p
   await page.getByRole("link", { name: "← All projects" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".proj")).toHaveCount(4);
+});
+
+test("a mistyped address: the hub's own Page not found, with a way home and real projects to try", async ({ page }) => {
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, "/projekts/%3Cb%3Ex");
+    await expect(page.locator("#pp h1")).toHaveText("Page not found");
+    await expect(page.locator("#pp h1")).toBeFocused();
+    await expect(page.locator("#pp")).toContainText("Nothing is at “/projekts/<b>x”.");
+    await expect(page.locator("#pp b")).toHaveCount(0);
+    await expect(page).toHaveTitle("Not found · DevPulse");
+    await expect(page.locator(".pp-try a")).toHaveCount(4);
+    await expect(page.locator("#projects")).toBeHidden();
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
+    await page.getByRole("link", { name: "← All projects" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator(".proj")).toHaveCount(4);
+    await page.goBack();
+    await expect(page.locator("#pp h1")).toHaveText("Page not found");
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".proj")).toHaveCount(4);
+  }
 });
 
 test("palette: / opens it, fuzzy pick opens the pane and selects the row, Ctrl+K, help", async ({ page }) => {

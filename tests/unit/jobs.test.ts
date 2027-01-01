@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { beat, computeHealth, daysLeft, errCode, errDetail, JobError, noteExpiry, persistExpiry, seen, staleSince, type JobRow } from "../../src/worker/lib/jobs";
+import { parseExpiry, beat, computeHealth, daysLeft, errCode, errDetail, JobError, noteExpiry, persistExpiry, seen, staleSince, type JobRow } from "../../src/worker/lib/jobs";
 import { sqliteDb } from "./_sqlite";
 
 // Job heartbeats, token-expiry days and the error-code mapping (lib/jobs.ts), on real SQLite with a fixed clock.
@@ -79,6 +79,13 @@ describe("token expiry days", () => {
   it("health shows the same days", () => {
     expect(computeHealth([], String(t + 3 * day + 5), t).tokenDaysLeft).toBe(3);
     expect(computeHealth([], undefined, t).tokenDaysLeft).toBeNull();
+  });
+  it("health names the day the token runs out: header present, past, with an offset, missing or unreadable", () => {
+    const day = (h: string | null) => { const e = parseExpiry(h); return computeHealth([], e == null ? null : String(e), Date.UTC(2026, 11, 24) / 1000); };
+    expect(day("2027-10-03 08:00:00 UTC")).toMatchObject({ tokenExpires: "2027-10-03", tokenDaysLeft: 283 });
+    expect(day("2026-12-20 08:00:00 UTC")).toMatchObject({ tokenExpires: "2026-12-20", tokenDaysLeft: -4 });
+    expect(day("2027-10-03 02:00:00 +0800")).toMatchObject({ tokenExpires: "2027-10-02" }); // an offset used to read as "never expires"
+    for (const h of [null, "", "soon"]) expect(day(h)).toMatchObject({ tokenExpires: null, tokenDaysLeft: null });
   });
   it("persistExpiry stores what the last GitHub response said, clears it when the header went away, and leaves it alone when no response came", async () => {
     const { db, raw } = sqliteDb();

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Stats, Status } from "../../src/web/api";
-import { ageShort, incidentRepos, pickFeatured, pulseCounts, pulseReadout, pulseState } from "../../src/web/bento";
+import { ageShort, featuredFacts, incidentRepos, pickFeatured, pulseCounts, pulseReadout, pulseState } from "../../src/web/bento";
 import { totalsItems } from "../../src/web/hero";
-import { windowDays } from "../../src/web/heatmap";
+import { stepFor, windowDays } from "../../src/web/heatmap";
 
 const P = (o: Partial<Project>) => ({ repo: "o/a", name: "a", url: null, up: null, ci: null, ciState: null, uptime30d: null, pushedAt: null, featured: false, ...o }) as Project;
 const NOW = Date.parse("2026-10-25T12:00:00Z");
@@ -70,5 +70,27 @@ describe("heat windowing", () => {
     expect(Math.ceil(w.length / 7)).toBeLessThanOrEqual(26);
     expect(windowDays(days(10), 26)).toHaveLength(10);
     expect(windowDays([], 26)).toEqual([]);
+  });
+
+  it("squares fill the room there is, never under 14 px or over 28 px apart", () => {
+    expect(stepFor(742, 26)).toBe(28);
+    expect(stepFor(600, 26)).toBe(23);
+    expect(stepFor(318, 26)).toBe(14); // a phone: the map scrolls a little
+    expect(stepFor(1100, 53)).toBe(20);
+    expect(stepFor(-8, 26)).toBe(14); // not on the page yet
+  });
+});
+
+describe("featured facts", () => {
+  it("lists stage, last push, uptime (with a site) and release, at most three", () => {
+    const p = P({ stage: "Building", pushedAt: "2026-10-23T12:00:00Z", url: "https://a.dev", uptime30d: 99.87, release: { tag: "v1.2.0", at: null } });
+    expect(featuredFacts(p, NOW)).toEqual([["Stage", "Building"], ["Last push", "2 days ago"], ["Uptime 30d", "99.87%"]]);
+  });
+  it("skips what's missing: no site means no uptime, and release fills in", () => {
+    const p = P({ pushedAt: "2026-10-25T09:00:00Z", uptime30d: 100, release: { tag: "v0.3.0", at: null } });
+    expect(featuredFacts(p, NOW)).toEqual([["Last push", "3 hr. ago"], ["Release", "v0.3.0"]]);
+  });
+  it("a bare project shows none", () => {
+    expect(featuredFacts(P({}), NOW)).toEqual([]);
   });
 });

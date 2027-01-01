@@ -35,6 +35,22 @@ const mk = () => { const s = sqliteDb(); return { ...s, env: { DB: s.db, GITHUB_
 const rows = (raw: any, sql: string) => (raw.prepare(sql).all() as object[]).map((r) => ({ ...r }));
 const projectNames = (raw: any) => rows(raw, "SELECT name FROM projects ORDER BY name").map((r: any) => r.name);
 
+describe("the calendar call", () => {
+  it("runs once after a deploy that adds the month's commits, then only at 00:00 UTC", async () => {
+    world.status = 200; world.nodes = [node("A", "alpha")];
+    const { env, raw } = mk();
+    raw.exec("INSERT INTO commits_daily VALUES ('2026-10-04', 3)"); // the live database already has its calendar, up to yesterday
+    const queries = stub(), asked = () => queries.splice(0).filter((q) => q.includes("contributionCalendar"));
+    await syncGithub(env, at());
+    expect(asked()).toHaveLength(1);
+    expect(rows(raw, "SELECT value FROM meta WHERE key='month'")).toEqual([{ value: "[]" }]);
+    await syncGithub(env, at());
+    expect(asked()).toHaveLength(0);
+    await syncGithub(env, new Date("2026-10-06T00:00:00Z"));
+    expect(asked()[0]).toMatch(/month:contributionsCollection\(from:\$month,to:\$to\)\{commitContributionsByRepository\(/);
+  });
+});
+
 describe("change check", () => {
   it("full sync only when the fingerprint moved; hourly always syncs", async () => {
     world.status = 200;
@@ -59,6 +75,21 @@ describe("change check", () => {
   });
 });
 
+describe("change check with separate public and private lists", () => {
+  it("stores the same fingerprint the next check computes, with private and public pushes interleaved", async () => {
+    world.status = 200;
+    const { env } = mk();
+    const at = (d: number) => ({ pushedAt: `2026-10-0${d}T00:00:00Z` });
+    world.nodes = [node("A", "alpha", at(9)), node("P", "secret", { ...at(8), isPrivate: true }), node("B", "beta", at(7)), node("Q", "hidden", { ...at(6), isPrivate: true })];
+    const q = stub();
+    await githubTick(env, T, false); // empty meta: check + full sync (public pages, then the private list)
+    expect(q.some((x) => x.includes("privacy:PRIVATE"))).toBe(true);
+    q.length = 0;
+    await githubTick(env, T, false);
+    expect(q.length).toBe(1); // same data: the check alone
+  });
+});
+
 describe("wipe guard", () => {
   it("refuses an empty or less-than-half result, keeps every row, allows exactly half", async () => {
     const { env, raw } = mk();
@@ -74,6 +105,38 @@ describe("wipe guard", () => {
     world.nodes = [node("I0", "a"), node("I1", "b")];
     await syncGithub(env, at());
     expect(projectNames(raw)).toEqual(["a", "b"]);
+  });
+});
+
+describe("rewritten history", () => {
+  const commit = (oid: string, day: number) => ({ oid, messageHeadline: oid, committedDate: `2026-10-0${day}T00:00:00Z`, url: "u", author: { name: "a" } });
+  const withHistory = (id: string, name: string, totalCount: number, nodes: object[]) =>
+    node(id, name, { pushedAt: "2026-10-05T00:00:00Z", defaultBranchRef: { target: { statusCheckRollup: null, history: { totalCount, nodes } } } });
+  const shas = (raw: any, repo: string) => rows(raw, `SELECT sha FROM commits_recent WHERE repo='${repo}' ORDER BY ts DESC`).map((r: any) => r.sha);
+
+  it("a commit taken off its branch leaves the feed; older ones past the list and other repos' commits stay", async () => {
+    world.status = 200;
+    const { env, raw } = mk();
+    stub();
+    world.nodes = [withHistory("A", "a", 9, [commit("bad", 5), commit("keep", 3), commit("older", 1)]), withHistory("B", "b", 9, [commit("theirs", 5)])];
+    await syncGithub(env, at());
+    world.nodes = [withHistory("A", "a", 9, [commit("fixed", 6), commit("keep", 3)]), withHistory("B", "b", 9, [commit("theirs", 5)])]; // "bad" was rewritten
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["fixed", "keep", "older"]);
+    expect(shas(raw, "o/b")).toEqual(["theirs"]);
+  });
+
+  it("when GitHub lists the whole history, only that history is kept; an answer with no commits removes nothing", async () => {
+    const { env, raw } = mk();
+    stub();
+    world.nodes = [withHistory("A", "a", 3, [commit("c3", 3), commit("c2", 2), commit("c1", 1)])];
+    await syncGithub(env, at());
+    world.nodes = [withHistory("A", "a", 0, [])];
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["c3", "c2", "c1"]);
+    world.nodes = [withHistory("A", "a", 1, [commit("squashed", 4)])];
+    await syncGithub(env, at());
+    expect(shas(raw, "o/a")).toEqual(["squashed"]);
   });
 });
 
@@ -116,6 +179,60 @@ describe("rename", () => {
     await syncGithub(env, at());
     expect(rows(raw, "SELECT old_name FROM repo_alias").map((r: any) => r.old_name)).toEqual(["new", "newer"]);
     for (const k of keys(raw)) expect(k).toEqual(["o/OLD"]);
+  });
+
+  // Found by running thousands of made-up GitHub histories: the new "app" ended up with the old one's uptime, or lost its own.
+  describe("a repo takes a name another one had", () => {
+    const seed = (raw: any, name: string, id: string | null, up: number) => {
+      if (id) raw.exec(`INSERT INTO projects (repo,name,repo_id,updated_at) VALUES ('o/${name}','${name}','${id}','t')`);
+      raw.exec(`INSERT INTO daily_uptime VALUES ('o/${name}','2026-10-01',${up},100); INSERT INTO uptime_summary VALUES ('o/${name}',1,${up},'[]',1);
+        INSERT INTO commits_recent VALUES ('o/${name}','sha-${name}','m','a','2026-10-01T00:00:00Z','u')`);
+    };
+    const uptime = (raw: any) => Object.fromEntries(rows(raw, "SELECT project, up FROM daily_uptime WHERE project IN (SELECT repo FROM projects)").map((r: any) => [r.project, r.up]));
+    const shas = (raw: any, repo: string) => rows(raw, `SELECT sha FROM commits_recent WHERE repo='${repo}'`).map((r: any) => r.sha);
+    const bare = (id: string, name: string) => node(id, name, { defaultBranchRef: null }); // no commits of its own in GitHub's answer
+    const aliases = (raw: any) => rows(raw, "SELECT old_name, repo FROM repo_alias ORDER BY old_name");
+
+    it.each([["app first", ["OLD", "NEW"]], ["app-v2 first", ["NEW", "OLD"]]])("app -> app-old and app-v2 -> app between two syncs keep their own histories (%s)", async (_n, order) => {
+      const { env, raw } = mk();
+      seed(raw, "app", "OLD", 11); seed(raw, "app-v2", "NEW", 22);
+      stub();
+      world.nodes = order.map((id) => bare(id, id === "OLD" ? "app-old" : "app"));
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/app": 22, "o/app-old": 11 });
+      expect(shas(raw, "o/app")).toEqual(["sha-app-v2"]);
+      expect(shas(raw, "o/app-old")).toEqual(["sha-app"]);
+      expect(aliases(raw)).toEqual([{ old_name: "app-v2", repo: "o/app" }]); // "app" is a project of its own again, not an old name
+    });
+
+    it("a swap keeps both", async () => {
+      const { env, raw } = mk();
+      seed(raw, "a", "A", 11); seed(raw, "b", "B", 22);
+      stub();
+      world.nodes = [bare("A", "b"), bare("B", "a")];
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/a": 22, "o/b": 11 });
+      expect(aliases(raw)).toEqual([]);
+    });
+
+    it.each([["left at this sync", "GONE"], ["left days ago", null]])("the name of a repo that %s", async (_n, id) => {
+      const { env, raw } = mk();
+      seed(raw, "app", id, 11); seed(raw, "app-v2", "NEW", 22);
+      stub();
+      world.nodes = [bare("NEW", "app")];
+      await syncGithub(env, at());
+      expect(uptime(raw)).toEqual({ "o/app": 22 });
+      expect(shas(raw, "o/app")).toEqual(["sha-app-v2"]);
+    });
+
+    it("a new repo made under the name of one that went private doesn't show the private one's commits", async () => {
+      const { env, raw } = mk();
+      seed(raw, "app", "OLD", 11);
+      stub();
+      world.nodes = [bare("FRESH", "app")];
+      await syncGithub(env, at());
+      expect(shas(raw, "o/app")).not.toContain("sha-app");
+    });
   });
 
   it("commit stored under a vanished repo name is healed by the next insert", async () => {
@@ -166,6 +283,20 @@ describe("orphan cleanup", () => {
     expect(proj("lighthouse")).toEqual(["o/live", "o/recent"]);
     expect(rows(raw, "SELECT week FROM lighthouse WHERE project='o/live'")).toEqual([{ week: "2999-W01" }]);
     expect(proj("repo_alias", "old_name")).toEqual(["old"]);
+  });
+  it("drops heartbeats of jobs the cron no longer runs, keeps every real one", async () => {
+    const { env, raw } = mk();
+    const t = now();
+    raw.exec(`INSERT INTO jobs (job,last_ok) VALUES ('github',${t}),('uptime',${t}),('posts',${t}),('prune',${t}),('loc',${t}),('psi',${t}),('probe',${t - 9000 * 60}),('shots',${t - 9000 * 60})`);
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT job FROM jobs ORDER BY job").map((r: any) => r.job)).toEqual(["github", "loc", "posts", "prune", "psi", "uptime"]);
+  });
+  it("drops line-count retry marks of repos the hub no longer lists", async () => {
+    const { env, raw } = mk();
+    raw.exec("INSERT INTO projects (repo,name,updated_at) VALUES ('o/live','live','x')");
+    raw.exec("INSERT INTO meta (key,value) VALUES ('loc_stale:o/live','1'),('loc_stale:o/gone','1'),('loc_try:o/live','1'),('loc_try:o/gone','1'),('loc_try:@priv','1')");
+    await pruneChecks(env);
+    expect(rows(raw, "SELECT key FROM meta WHERE key LIKE 'loc_%' ORDER BY key").map((r: any) => r.key)).toEqual(["loc_stale:o/live", "loc_try:o/live"]);
   });
 });
 
@@ -250,6 +381,8 @@ describe("health", () => {
   });
   it("not stale with no jobs yet, and a failing streak counts after the limit", () => {
     expect(computeHealth([], undefined)).toMatchObject({ stale: false, since: null, tokenDaysLeft: null, jobs: {} });
+    // A job the cron no longer runs (an old deploy's row) never shows, even before the daily prune removes it.
+    expect(Object.keys(computeHealth([{ job: "shots", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }, { job: "github", last_ok: 1, last_err_code: null, last_err_at: null, alerted_at: null }], null).jobs)).toEqual(["github"]);
     const t = now();
     const j = (last_err_at: number) => [{ job: "github", last_ok: null, last_err_code: "auth", last_err_at, alerted_at: null }];
     expect(computeHealth(j(t - 3600), null).stale).toBe(false);

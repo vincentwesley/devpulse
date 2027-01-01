@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { LATENCY_POINTS, MAX_SITES, MAX_STATUS_ORIGINS, UPTIME_DAYS, UPTIME_RECHECK_DELAY_MS, UPTIME_RECHECK_HOURLY, UPTIME_RECHECK_MAX } from "./config";
 import { parseDeps } from "./lib/github-parse";
-import { pool, readBounded, TIMEOUT_MS, UA } from "./lib/http";
+import { discard, pool, readBounded, TIMEOUT_MS, UA } from "./lib/http";
 import { isUp, parseStatuspage, type PageStatus } from "./lib/statuspage";
 
 const CONCURRENCY = 5;
@@ -13,14 +13,20 @@ export interface Check { project: string; ts: number; ok: number; status: number
 export interface Recheck { max: number; run: (c: Check) => Promise<Check> }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function checkProject(repo: string, url: string): Promise<Check> {
+const hostOf = (u: string | undefined): string | null => { try { return u ? new URL(u).host.toLowerCase() : null; } catch { return null; } };
+
+/** `self` = the hub's own ASSETS binding, used when `url` is the hub itself (SELF_URL): Cloudflare refuses a Worker's fetch of
+ *  its own workers.dev URL (error 1042, HTTP 404), so a real fetch would always say "down". */
+export async function checkProject(repo: string, url: string, self?: { host: string | null; assets: Fetcher }): Promise<Check> {
   const t0 = Date.now();
   let status: number | null = null;
   let ok = 0;
   try {
-    const r = await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const own = !!self?.host && hostOf(url) === self.host;
+    const r = own ? await self!.assets.fetch(new Request(url, { redirect: "manual" })) : await fetch(url, { redirect: "manual", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     status = r.status;
     ok = isUp(r.status) ? 1 : 0;
+    discard(r); // only the status counts
   } catch {}
   return { project: repo, ts: now(), ok, status, ms: Date.now() - t0 };
 }
@@ -57,11 +63,14 @@ export async function recordChecks(env: Env, checks: Check[], recheck?: Recheck)
   await db.batch([
     db.prepare("INSERT INTO checks (project, ts, ok, status, ms) SELECT json_extract(value,'$.p'), json_extract(value,'$.ts'), json_extract(value,'$.ok'), json_extract(value,'$.s'), json_extract(value,'$.ms') FROM json_each(?)").bind(rows),
     db.prepare("INSERT INTO daily_uptime (project, date, up, total) SELECT json_extract(value,'$.p'), ?, json_extract(value,'$.ok'), 1 FROM json_each(?) WHERE true ON CONFLICT(project, date) DO UPDATE SET up = up + excluded.up, total = total + 1").bind(date, rows),
-    db.prepare("UPDATE incidents SET end_ts = ? WHERE end_ts IS NULL AND project IN (SELECT value FROM json_each(?))").bind(t, closes),
+    // A site taken off its project while it was down (Website field cleared) isn't checked any more, so nothing would ever close its outage
+    // and the hub would keep asking for attention: it ends at its last check.
+    db.prepare("UPDATE incidents SET end_ts = CASE WHEN project IN (SELECT value FROM json_each(?2)) THEN ?1 ELSE COALESCE((SELECT s.updated_at FROM uptime_summary s WHERE s.project = incidents.project), ?1) END " +
+      "WHERE end_ts IS NULL AND (project IN (SELECT value FROM json_each(?2)) OR project IN (SELECT repo FROM projects WHERE url IS NULL))").bind(t, closes),
     db.prepare("INSERT INTO incidents (project, start_ts, end_ts, status) SELECT json_extract(value,'$.p'), json_extract(value,'$.ts'), NULL, json_extract(value,'$.s') FROM json_each(?)").bind(opens),
     db.prepare(
       "INSERT INTO uptime_summary (project, up, uptime30d, latency_json, updated_at) SELECT json_extract(value,'$.p'), json_extract(value,'$.ok'), " +
-        "(SELECT ROUND(100.0 * SUM(d.up) / SUM(d.total), 1) FROM daily_uptime d WHERE d.project = json_extract(value,'$.p') AND d.date >= ?), json_extract(value,'$.lat'), ? FROM json_each(?) WHERE true " +
+        "(SELECT (10000 * SUM(d.up) / SUM(d.total)) / 100.0 FROM daily_uptime d WHERE d.project = json_extract(value,'$.p') AND d.date >= ?), json_extract(value,'$.lat'), ? FROM json_each(?) WHERE true " +
         "ON CONFLICT(project) DO UPDATE SET up = excluded.up, uptime30d = excluded.uptime30d, latency_json = excluded.latency_json, updated_at = excluded.updated_at",
     ).bind(since, t, rows),
   ]);
@@ -73,7 +82,7 @@ export async function checkStatuspage(env: Env, urls: string | string[]): Promis
   let s: PageStatus | null = null;
   try {
     const r = await fetch(`${new URL(list[0]).origin}/api/v2/status.json`, { redirect: "follow", headers: { "User-Agent": UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    const text = r.ok ? await readBounded(r, MAX_JSON) : null;
+    const text = r.ok ? await readBounded(r, MAX_JSON) : (discard(r), null);
     if (text) s = parseStatuspage(JSON.parse(text));
   } catch {}
   await env.DB.batch(list.map((url) => env.DB.prepare(
@@ -84,15 +93,26 @@ export async function checkStatuspage(env: Env, urls: string | string[]): Promis
 
 const originOf = (u: string) => { try { return new URL(u).origin; } catch { return u; } };
 
+/**
+ * The sites this slot checks: all of them while there are at most MAX_SITES (the free plan's 50 subrequests a run), else the
+ * MAX_SITES checked longest ago, never-checked first, so every site takes its turn (60 sites: each one every 30 minutes) and a
+ * finished project's site is never dropped for being pushed to less often. Ties keep the newest push first.
+ */
+export function pickSites<T extends { url: string | null; checked?: number | null }>(rows: T[], max = MAX_SITES): T[] {
+  const sites = rows.filter((p) => p.url);
+  if (sites.length <= max) return sites;
+  return sites.map((p, i) => ({ p, i })).sort((a, b) => (a.p.checked ?? -1) - (b.p.checked ?? -1) || a.i - b.i).slice(0, max).map((x) => x.p);
+}
+
 export async function runUptime(env: Env, withStatuspages = false): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT repo, url, deps FROM projects ORDER BY pushed_at DESC").all<{ repo: string; url: string | null; deps: string | null }>();
-  // ponytail: only the MAX_SITES most recently pushed sites are monitored (subrequest cap); raise with a paid plan.
-  const sites = results.filter((p) => p.url).slice(0, MAX_SITES);
+  const { results } = await env.DB.prepare("SELECT p.repo, p.url, p.deps, u.updated_at AS checked FROM projects p LEFT JOIN uptime_summary u ON u.project = p.repo ORDER BY p.pushed_at DESC").all<{ repo: string; url: string | null; deps: string | null; checked: number | null }>();
+  const sites = pickSites(results);
   const urlOf = new Map(sites.map((p) => [p.repo, p.url!]));
-  const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!));
+  const self = { host: hostOf(env.SELF_URL), assets: env.ASSETS };
+  const checks = await pool(sites, CONCURRENCY, (p) => checkProject(p.repo, p.url!, self));
   await recordChecks(env, checks, {
     max: withStatuspages ? UPTIME_RECHECK_HOURLY : UPTIME_RECHECK_MAX,
-    run: async (c) => (await sleep(UPTIME_RECHECK_DELAY_MS), checkProject(c.project, urlOf.get(c.project)!)),
+    run: async (c) => (await sleep(UPTIME_RECHECK_DELAY_MS), checkProject(c.project, urlOf.get(c.project)!, self)),
   });
   if (!withStatuspages) return;
   const byOrigin = new Map<string, string[]>();

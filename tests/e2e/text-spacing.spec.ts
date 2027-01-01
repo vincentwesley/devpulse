@@ -38,3 +38,14 @@ for (const url of ["/", "/?view=gallery", "/?view=board", "/?view=timeline", "/?
     );
     expect(cut).toEqual([]);
   });
+
+// From 1 January the timeline's last tick ("2027") sits right at today: its label once ran 3px off a 320px screen.
+for (const at of ["2027-01-01T04:00:00Z", "2027-03-31T12:00:00Z", "2026-12-20T04:00:00Z"]) {
+  test(`the timeline's last tick stays on a 320px screen with wide spacing on ${at.slice(0, 10)}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(at));
+    await open(page, "/?view=timeline");
+    expect(await page.evaluate(() => document.scrollingElement!.scrollWidth)).toBeLessThanOrEqual(320);
+    const right = await page.locator(".vw-tick").evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().right)));
+    expect(right).toBeLessThanOrEqual(320);
+  });
+}

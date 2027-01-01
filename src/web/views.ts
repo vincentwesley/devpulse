@@ -70,6 +70,14 @@ export function timeAxis(spans: Span[], now: number): { from: number; to: number
   }
   return { from, to: from + span, ticks };
 }
+/**
+ * Where a tick's label stands against its mark: the first starts at it, one in the last tenth of the axis ends at it (a
+ * label centred there runs off the right edge: from 1 January, a "2027" tick sits right at today), the rest centre on it.
+ */
+export function tickSide(at: number, axis: { from: number; to: number }, first: boolean): "start" | "end" | "mid" {
+  if (first) return "start";
+  return (at - axis.from) / (axis.to - axis.from) > 0.9 ? "end" : "mid";
+}
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "18 Oct 2026" (UTC, the dates GitHub gives). */
 export const longDate = (t: number) => { const d = new Date(t); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
@@ -150,7 +158,7 @@ export function timeline(list: Project[], ctx: ViewCtx): HTMLElement {
   const quarterAxis = ax.ticks.some((t) => /\D/.test(t.label));
   const minor = (t: { at: number }, i: number) => (quarterAxis ? years.length > 0 && !years.includes(t as never) : ax.ticks.length > 4 && i % 2 === 1);
   for (const [i, t] of ax.ticks.entries()) {
-    const k = el("span", "", `vw-tick${minor(t, i) ? " vw-tick--minor" : ""}`);
+    const k = el("span", "", `vw-tick${minor(t, i) ? " vw-tick--minor" : ""}${tickSide(t.at, ax, i === 0) === "end" ? " vw-tick--end" : ""}`);
     if (quarterAxis && years.includes(t)) add(k, el("span", t.label.split(" ")[0] + " ", "vw-mo"), t.label.split(" ")[1]);
     else add(k, t.label);
     k.style.left = pct(t.at);
